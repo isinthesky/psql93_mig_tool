@@ -23,9 +23,10 @@
   **Mac에서만** 동작을 기대한다(Windows 호스트에는 make 없음).
 - Windows가 앞서 있을 수 있으니(원격 설치 산출물이 최종 산출물) 수정 전 최신화 여부를 확인한다.
 
-### Test DBs — `macmini-sub` (검증용)
-- 접속 주소(2026-09-26 공유기 5445/5446 포워딩 제거로 `facreport.iptime.org` 사용 불가): LAN(Mac·Windows)은
-  `192.168.0.48:5445/5446`, macmini 컨테이너 안에서는 `host.docker.internal:5445/5446`.
+### Test DBs — NAS `192.168.0.102` (검증용, 2026-10-26 BN1로 macmini에서 이전)
+- 접속 주소: **`192.168.0.102:5445/5446`**(NAS Container Manager, pg_hba 허용 = macmini `192.168.0.48`·my-wsl-01 `192.168.0.21`만).
+  저장 프로필(APPDATA, 암호화)의 호스트도 `192.168.0.102`로 바꾼다. 옛 macmini `192.168.0.48`·`host.docker.internal` 컨테이너는 롤백 전용으로 중지됨.
+  상세: 워크스페이스 `CLAUDE.md` "BMS DB @ NAS", `2026-10-15-bms-nas-migration-plan.md`.
 - `bms93`: 포트 `5446` (PG 9.3, source, 대체본 없는 유일한 9.3 원본). fac-report 운영도 이 DB를 읽으므로 **읽기만 한다(쓰기·DDL 금지)**.
 - `bms30`: 포트 `5445` (PG 16, target). `temp` DB는 이관 중간/비교용 scratch target.
 - 역할 계정 `migtool`(비 superuser)로 검증한다. **`bms30`의 기존 파티션은 사용자 확인 없이
