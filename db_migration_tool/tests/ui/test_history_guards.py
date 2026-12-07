@@ -578,14 +578,22 @@ def _archive(qtbot, profile) -> archive_mod.FileArchiveMigrationDialog:
     return dlg
 
 
-@pytest.fixture(params=["wizard", "archive"])
+def _archive_import_profile(tmp_path) -> ConnectionProfile:
+    return _profile({"kind": "file", "archive_path": str(tmp_path / "a")}, DST)
+
+
+@pytest.fixture(params=["wizard", "archive", "archive_import"])
 def resumable(request, qtbot, db, tmp_path):
-    """미완료 이력이 있는 프로필로 연 마법사(두 종류 모두)."""
+    """미완료 이력이 있는 프로필로 연 마법사(DB, 아카이브 내보내기·가져오기)."""
     if request.param == "wizard":
         profile = _profile()
         _planned_history(profile)
         return _wizard(qtbot, profile)
-    profile = _archive_profile(tmp_path)
+    profile = (
+        _archive_profile(tmp_path)
+        if request.param == "archive"
+        else _archive_import_profile(tmp_path)
+    )
     _planned_history(profile)
     return _archive(qtbot, profile)
 
@@ -743,14 +751,16 @@ class TestResumeErrorPolicy:
         dlg.source_connected = dlg.target_connected = True
         with (
             patch.object(archive_mod, "prompt_archive_security", return_value=security),
-            patch.object(archive_mod, "PostgresToFileArchiveWorker") as archive_worker,
+            patch.object(archive_mod, "PostgresToFileArchiveWorker") as export_worker,
+            patch.object(archive_mod, "FileToPostgresArchiveWorker") as import_worker,
             patch.object(wizard_mod, "CopyMigrationWorker") as copy_worker,
         ):
             dlg.start_migration()
         _settle(dlg)
-        used = archive_worker if archive_worker.called else copy_worker
-        used.assert_called_once()
-        return used.return_value
+        started = [w for w in (export_worker, import_worker, copy_worker) if w.called]
+        assert len(started) == 1
+        started[0].assert_called_once()
+        return started[0].return_value
 
     def test_resume_from_a_fresh_window_uses_stop(self, resumable):
         resumable._on_resume_clicked()
@@ -802,7 +812,8 @@ class TestResumeWithNothingPending:
             patch.object(archive_mod.QMessageBox, "warning") as archive_warning,
             patch.object(wizard_mod.QMessageBox, "warning") as wizard_warning,
             patch.object(archive_mod, "prompt_archive_security", return_value=security),
-            patch.object(archive_mod, "PostgresToFileArchiveWorker") as archive_worker,
+            patch.object(archive_mod, "PostgresToFileArchiveWorker") as export_worker,
+            patch.object(archive_mod, "FileToPostgresArchiveWorker") as import_worker,
             patch.object(wizard_mod, "CopyMigrationWorker") as copy_worker,
         ):
             resumable.go_next()
@@ -811,7 +822,8 @@ class TestResumeWithNothingPending:
         _settle(resumable)
 
         assert resumable._frozen_selection == []
-        archive_worker.assert_not_called()
+        export_worker.assert_not_called()
+        import_worker.assert_not_called()
         copy_worker.assert_not_called()
         assert archive_warning.called or wizard_warning.called
         assert _counts(db) == (1, len(PLAN)), "새 이력이나 체크포인트가 생기면 안 됩니다"
