@@ -109,7 +109,9 @@ def _fit_shown_window(window: QWidget) -> None:
     if available is None:
         return
 
-    frame_extra = window.frameGeometry().size() - window.size()
+    # 실제 테두리와 여유값 중 큰 쪽을 뺀다. 표시 직후에는 테두리 크기가 아직 0으로 보고되는
+    # 순간이 있어(macOS에서 간헐적으로 확인), 실제 값만 믿으면 화면 끝까지 허용하게 된다.
+    frame_extra = (window.frameGeometry().size() - window.size()).expandedTo(FRAME_ALLOWANCE)
     limit = QSize(
         max(1, available.width() - frame_extra.width()),
         max(1, available.height() - frame_extra.height()),
@@ -118,9 +120,7 @@ def _fit_shown_window(window: QWidget) -> None:
     if not window.property(_GROWN_PROPERTY):
         # 파이썬 속성이 아니라 Qt 프로퍼티에 적는다. 다시 띄울 때는 사용자가 정한 크기를 존중한다.
         window.setProperty(_GROWN_PROPERTY, True)
-        # 키울 때는 실제 테두리와 여유값 중 큰 쪽을 뺀 한도까지만. 표시 직후 테두리 크기가
-        # 아직 0으로 보고되는 플랫폼에서 화면 끝까지 키우지 않게 한다.
-        _grow_until_no_scrolling(window, clamp_to_available(limit, available))
+        _grow_until_no_scrolling(window, limit)
 
     fitted = window.size().boundedTo(limit)
     if fitted != window.size():

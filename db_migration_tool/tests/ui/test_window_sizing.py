@@ -197,6 +197,8 @@ def test_shown_window_is_refit_to_the_screen_it_appears_on(qapp, monkeypatch):
 
         frame_extra = window.frameGeometry().size() - window.size()
         assert window.height() + frame_extra.height() <= 680
+        # 테두리 크기를 아직 모르는 순간에 맞춰졌더라도 여유값만큼은 남긴다.
+        assert window.height() <= 680 - FRAME_ALLOWANCE.height()
         assert window.width() == 900
     finally:
         window.close()
