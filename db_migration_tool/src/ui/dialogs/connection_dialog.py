@@ -47,6 +47,7 @@ from src.models.profile import (
 )
 from src.models.saved_connection import SavedConnectionManager
 from src.ui.widgets import StatusLamp
+from src.ui.widgets.window_sizing import resize_within_screen
 from src.utils.validators import ConnectionValidator, VersionValidator
 
 from .connection_mapper import (
@@ -82,7 +83,7 @@ class ConnectionDialog(QDialog):
     def setup_ui(self):
         self.setWindowTitle("연결 편집" if self.is_edit_mode else "새 연결")
         self.setModal(True)
-        self.resize(660, 540)
+        resize_within_screen(self, 660, 540)
 
         layout = QVBoxLayout(self)
 

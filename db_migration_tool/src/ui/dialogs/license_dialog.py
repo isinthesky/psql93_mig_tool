@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from src.licensing import LicenseState, LicenseStatus, register_key
 from src.licensing.machine import format_for_display as format_machine_id
 from src.ui.widgets import StatusLamp
+from src.ui.widgets.window_sizing import resize_within_screen
 
 _LAMP = {
     LicenseStatus.VALID: ("ok", "정상"),
@@ -41,7 +42,7 @@ class LicenseDialog(QDialog):
 
         self.setWindowTitle("라이선스")
         self.setModal(True)
-        self.resize(560, 300)
+        resize_within_screen(self, 560, 300)
 
         root = QVBoxLayout(self)
 

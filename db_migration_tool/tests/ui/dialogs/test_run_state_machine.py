@@ -180,9 +180,8 @@ class TestWizardPartitionList:
 
 
 class TestWizardNavigation:
-    def test_default_dialog_size_and_compact_date_row(self, wizard):
-        assert wizard.size().toTuple() == (1000, 1200)
-
+    def test_compact_date_row(self, wizard):
+        # 창 크기 규칙은 tests/ui/dialogs/test_dialog_fits_screen.py 가 확인한다.
         date_group = wizard.start_date_edit.parentWidget()
         assert date_group.layout().count() == 1
         date_row = date_group.layout().itemAt(0).layout()

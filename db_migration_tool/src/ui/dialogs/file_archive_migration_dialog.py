@@ -55,6 +55,7 @@ from src.ui.dialogs.scan_host import (
 )
 from src.ui.theme import LOG_MAX_BLOCKS, TEXT_DANGER, TEXT_MUTED, log_color
 from src.ui.widgets import MetricReadout, StatusLamp, StepRail
+from src.ui.widgets.window_sizing import ScrollablePage, resize_within_screen
 from src.utils.enhanced_logger import log_emitter
 
 
@@ -130,8 +131,9 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         self._selection_verified: bool = False
 
         self.setWindowTitle(self._build_title())
-        self.resize(980, 760)
         self._build_ui()
+        # UI를 다 만든 뒤에 크기를 정한다(내용 크기와 화면 가용 영역을 함께 본다).
+        resize_within_screen(self, 980, 760, fit_content=True)
 
         # 버튼 초기 상태도 _set_run_state 한 곳에서 정한다. 생성 시 기본값에
         # 맡기면 '새 작업으로 진행'을 거치지 않고 다음으로만 이동한 경우
@@ -173,8 +175,10 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         root.addWidget(self.step_hint)
 
         self.pages = QStackedWidget()
-        self.pages.addWidget(self._build_page_connections())
-        self.pages.addWidget(self._build_page_scope())
+        # 화면이 작아 페이지가 다 안 들어가면 페이지 내용만 스크롤하고, 아래 이동 버튼 줄은 항상
+        # 보인다. 실행 페이지는 시작·취소 버튼 줄을 빼고 안에서 스크롤한다(_build_page_run).
+        self.pages.addWidget(ScrollablePage(self._build_page_connections()))
+        self.pages.addWidget(ScrollablePage(self._build_page_scope()))
         self.pages.addWidget(self._build_page_run())
         root.addWidget(self.pages, 1)
 
@@ -261,8 +265,9 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         return page
 
     def _build_page_run(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 0, 0)
 
         state_rail = QFrame()
         state_rail.setObjectName("statusRail")
@@ -352,7 +357,13 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         controls.addStretch(1)
         controls.addWidget(self.cancel_btn)
         controls.addWidget(self.start_btn)
-        layout.addLayout(controls)
+
+        # 시작·작업 취소는 스크롤 밖에 둔다. 실행 중에는 창을 닫을 수 없으므로
+        # 화면이 작아도 이 버튼들이 가려지면 안 된다.
+        page = QWidget()
+        page_layout = QVBoxLayout(page)
+        page_layout.addWidget(ScrollablePage(body), 1)
+        page_layout.addLayout(controls)
         return page
 
     def _set_run_state(self, state: str, detail: str = ""):

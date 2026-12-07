@@ -449,6 +449,17 @@ QFrame[role="stepLine"] {
     border: none;
 }
 
+/* ── 마법사 페이지 스크롤 영역 (widgets/window_sizing.py ScrollablePage) ──
+   스크롤이 필요 없을 때는 감싸지 않은 것과 똑같이 보여야 한다. */
+QScrollArea#pageScroll {
+    border: none;
+    padding: 0;
+    background: transparent;
+}
+QScrollArea#pageScroll > QWidget > QWidget {
+    background: transparent;
+}
+
 /* ── 고정폭으로 읽는 위젯 ──────────────────────────────── */
 QTextEdit#runLog, QTextEdit#logViewer, QListWidget#partitionList {
     font-family: $font_mono;

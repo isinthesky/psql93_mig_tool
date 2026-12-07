@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from src.models.history import HistoryManager
 from src.models.profile import ProfileManager
 from src.ui.theme import LAMP_BUSY, LAMP_ERROR, LAMP_OK, TEXT_MUTED
+from src.ui.widgets.window_sizing import resize_within_screen
 
 # 상태 코드 → (표시 문구, 색). 램프와 같은 의미 체계를 쓴다.
 STATUS_DISPLAY = {
@@ -38,7 +39,7 @@ class HistoryDialog(QDialog):
         self._profile_name_cache: dict[int, str] = {}
 
         self.setWindowTitle("작업 이력")
-        self.resize(900, 500)
+        resize_within_screen(self, 900, 500)
         self._build_ui()
 
     def _build_ui(self):

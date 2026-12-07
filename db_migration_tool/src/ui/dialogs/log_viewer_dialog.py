@@ -24,6 +24,7 @@ from sqlalchemy import func
 
 from src.database.local_db import LogEntry, get_db
 from src.ui.theme import LOG_VIEWER_MAX_BLOCKS, TEXT_MUTED, log_color
+from src.ui.widgets.window_sizing import resize_within_screen
 from src.utils.enhanced_logger import log_emitter
 
 
@@ -55,7 +56,7 @@ class LogViewerDialog(QDialog):
             | Qt.WindowType.WindowMinimizeButtonHint
             | Qt.WindowType.WindowMaximizeButtonHint
         )
-        self.resize(900, 600)
+        resize_within_screen(self, 900, 600)
 
         layout = QVBoxLayout(self)
 

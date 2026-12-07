@@ -49,6 +49,14 @@ PostgreSQL 소스의 행 수는 플래너 통계 기반 **추정치**입니다. 
 - 한 화면에서 채워진(강조) 버튼은 하나만 둡니다. 나머지는 기본 또는 `variant="chip"`을 씁니다.
 - 실행 페이지의 버튼 활성화는 각 핸들러가 아니라 `_set_run_state()` 한 곳에서만 정합니다.
 
+## 창 크기 규칙
+- 대화상자는 `resize()` 대신 `widgets/window_sizing.py`의 `resize_within_screen()`을 씁니다.
+  고정 픽셀 크기가 화면 가용 영역(작업 표시줄·배율 반영)보다 크면 맨 아래 버튼 줄이 화면 밖으로 나갑니다.
+- 마법사 단계 페이지는 `ScrollablePage`로 감싸 스택에 넣고, UI를 다 만든 뒤
+  `resize_within_screen(..., fit_content=True)`를 부릅니다.
+- **누르지 못하면 작업이 막히는 버튼(이동 버튼 줄, 실행 페이지의 시작·일시정지·작업 취소)은 스크롤 영역 밖에 둡니다.**
+- 확인: `tests/ui/dialogs/test_dialog_fits_screen.py`(1080p 100/125/150% 가용 크기). 페이지에 위젯을 추가하면 이 테스트로 봅니다.
+
 ## 실행 상태 전파
 두 마법사는 실행 여부가 바뀔 때 `migration_running_changed(bool)`를 발행하고, `MainWindow`가
 `set_migration_running()`으로 받아 트레이에 전달합니다. 트레이는 이 값으로 실행 중 아이콘을
