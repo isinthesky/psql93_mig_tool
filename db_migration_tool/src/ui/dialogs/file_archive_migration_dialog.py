@@ -576,6 +576,10 @@ class FileArchiveMigrationDialog(MigrationWizardBase):
             # 폐기했을 수 있으니 미완료 작업 표시를 다시 읽는다.
             self._check_incomplete_migration()
             return
+        if not check.pending:
+            # 재개 모드로 들어가지 않는다(실행할 것이 없는 실행 페이지는 막다른 길이다).
+            self._explain_nothing_pending()
+            return
         self.resume_mode = True
         self.history_id = self._incomplete_history.id
         # 재개 대상은 남아 있는 checkpoint가 아니라 불변 계획 기준 미완료다.
@@ -1060,12 +1064,15 @@ class FileArchiveMigrationDialog(MigrationWizardBase):
             check = resolve_resume(self, self.history_manager, self.history_id, self.profile)
             if check is None:
                 return
-            if check.pending:
-                self.resume_mode = True
-                self._frozen_selection = list(check.pending)
-                self.add_log(f"중단된 작업 재개: 미완료 파티션 {len(check.pending)}개", "INFO")
-                # 요약이 실제 실행 대상(남은 파티션)과 같아지게 한다.
-                self._refresh_summary()
+            if not check.pending:
+                # 미완료가 없으면 아래의 '새 이력 생성'으로 흘러가지 않게 여기서 끝낸다.
+                self._explain_nothing_pending()
+                return
+            self.resume_mode = True
+            self._frozen_selection = list(check.pending)
+            self.add_log(f"중단된 작업 재개: 미완료 파티션 {len(check.pending)}개", "INFO")
+            # 요약이 실제 실행 대상(남은 파티션)과 같아지게 한다.
+            self._refresh_summary()
 
         # 재개는 고정된 미완료 목록만 실행한다. 목록 선택으로 대신하지 않는다.
         partitions = (

@@ -77,11 +77,14 @@ Dialog                                         └─ QDialog
 - 날짜를 바꾸는 입력은 모두 잠급니다. 프리셋 버튼(`preset_buttons`)은 잠긴 날짜 칸의 값도 바꿉니다.
 - 재개 모드에서는 목록 선택을 실행 대상으로 쓰지 않습니다(`go_next`, `start_migration`, 요약). 고정 목록이 비어 있어도
   목록으로 대신하지 않습니다 — 대신하면 옛 이력 번호로 계획에 없는 파티션이 실행됩니다. 재개 뒤에 도착한 탐색 결과도 버립니다.
+- 미완료가 0개인 이력(`check.pending`이 빔)은 재개로 들어가지 않고, 같은 창 재시작에서도 **새 이력을 만들지 않습니다**
+  (`MigrationWizardBase._explain_nothing_pending()`, 두 진입점 `_on_resume_clicked`·`start_migration`). 이력 상태는
+  건드리지 않습니다 — 완료로 정리하려면 방향별 결과 검증이 먼저입니다(checkpoint `completed`만으로는 부족, `src/core/CLAUDE.md`).
 - 에러 처리(중단/건너뛰기)는 이력에 저장하지 않습니다. 재개는 '이어서 진행'을 누른 순간의 화면 값으로 고정됩니다
   (창을 열고 바로 재개하면 기본값 '중단').
 - 실행을 한 번 시작한 창은 그 실행에 묶입니다(실행 페이지의 '이전'이 꺼짐, `_update_nav_state`).
 - 확인: `tests/ui/test_history_guards.py`의 `TestResumeLocksScope`, `TestResumeErrorPolicy`, `TestResumeWithNothingPending`,
-  `TestArchiveResumeIgnoresTheList`.
+  `TestNothingPendingNeverStartsANewRun`, `TestArchiveResumeIgnoresTheList`.
 
 ## 숫자 표기 규칙
 PostgreSQL 소스의 행 수는 플래너 통계 기반 **추정치**입니다. `format_row_count(count, estimated)`로

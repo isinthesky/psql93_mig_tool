@@ -909,6 +909,10 @@ class MigrationWizardDialog(MigrationWizardBase):
             # 폐기했을 수 있으니 미완료 작업 표시를 다시 읽는다.
             self._check_incomplete_migration()
             return
+        if not check.pending:
+            # 재개 모드로 들어가지 않는다(실행할 것이 없는 실행 페이지는 막다른 길이다).
+            self._explain_nothing_pending()
+            return
 
         self.resume_mode = True
         self.history_id = self._incomplete_history.id
@@ -1250,15 +1254,18 @@ class MigrationWizardDialog(MigrationWizardBase):
             check = resolve_resume(self, self.history_manager, self.history_id, self.profile)
             if check is None:
                 return
-            if check.pending:
-                self.resume_mode = True
-                self._frozen_selection = list(check.pending)
-                self._force_python_copy_for_resume()
-                self.add_log(
-                    f"중단된 작업을 이어서 진행합니다 - 미완료 파티션 {len(check.pending)}개",
-                    "INFO",
-                )
-                self._refresh_summary()
+            if not check.pending:
+                # 미완료가 없으면 아래의 '새 이력 생성'으로 흘러가지 않게 여기서 끝낸다.
+                self._explain_nothing_pending()
+                return
+            self.resume_mode = True
+            self._frozen_selection = list(check.pending)
+            self._force_python_copy_for_resume()
+            self.add_log(
+                f"중단된 작업을 이어서 진행합니다 - 미완료 파티션 {len(check.pending)}개",
+                "INFO",
+            )
+            self._refresh_summary()
 
         partitions = self._frozen_selection
         if not partitions:

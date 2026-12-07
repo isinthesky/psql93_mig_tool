@@ -191,7 +191,10 @@ class TestConditionChangesInvalidateResults:
         history.end_date = "2020-01-03"
         wizard._incomplete_history = history
         # 재개 대상은 불변 계획 기준 검증(prepare_resume)이 돌려준다(H-08/H-09).
-        wizard.history_manager.prepare_resume.return_value = ResumeCheck(ResumeVerdict.OK, 7)
+        # 미완료가 하나는 있어야 재개로 들어간다(0개면 실행할 것이 없어 재개하지 않는다).
+        wizard.history_manager.prepare_resume.return_value = ResumeCheck(
+            ResumeVerdict.OK, 7, pending=["point_history_200101"]
+        )
         stale = wizard._scan_gen
 
         wizard._on_resume_clicked()

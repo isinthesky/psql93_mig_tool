@@ -829,6 +829,91 @@ class TestResumeWithNothingPending:
         assert _counts(db) == (1, len(PLAN)), "새 이력이나 체크포인트가 생기면 안 됩니다"
 
 
+def _complete_every_checkpoint(db) -> None:
+    with db.session_scope() as s:
+        s.query(Checkpoint).update({"status": "completed", "rows_processed": 100})
+
+
+def _history_status(db, history_id: int) -> str | None:
+    with db.session_scope() as s:
+        return s.query(MigrationHistory.status).filter_by(id=history_id).scalar()
+
+
+class TestNothingPendingNeverStartsANewRun:
+    """계획의 파티션이 모두 완료로 기록됐는데 이력만 미완료인 작업을 다시 시작하려 할 때.
+
+    중단 버튼을 마지막 파티션이 끝나는 순간에 눌렀거나, 모든 파티션이 끝난 뒤의 정리 단계에서
+    오류가 나면 이 상태가 된다. 예전에는 같은 창에서 '이어서 시작'·'다시 시도'를 누르면
+    미완료가 0개라 재개로 바뀌지 않고, 처음 실행의 목록으로 **새 이력**을 만들어 계획 전체를
+    다시 실행했다.
+    """
+
+    def _start(self, dlg):
+        security = MagicMock(passphrase=None, allow_legacy_unverified=False)
+        dlg.source_connected = dlg.target_connected = True
+        with (
+            patch.object(wizard_mod.QMessageBox, "information") as information,
+            patch.object(archive_mod, "prompt_archive_security", return_value=security),
+            patch.object(archive_mod, "PostgresToFileArchiveWorker") as export_worker,
+            patch.object(archive_mod, "FileToPostgresArchiveWorker") as import_worker,
+            patch.object(wizard_mod, "CopyMigrationWorker") as copy_worker,
+        ):
+            dlg.start_migration()
+        _settle(dlg)
+        return information, [export_worker, import_worker, copy_worker]
+
+    def test_restart_in_the_same_window_creates_no_history_and_runs_nothing(self, resumable, db):
+        _complete_every_checkpoint(db)
+        resumable.history_id = 1
+        resumable._frozen_selection = list(PLAN)  # 처음 실행 때 굳은 목록
+        resumable.pages.setCurrentIndex(2)
+
+        information, workers = self._start(resumable)
+
+        assert _counts(db) == (1, len(PLAN)), "새 이력이나 체크포인트를 만들었습니다"
+        for worker_cls in workers:
+            worker_cls.assert_not_called()
+        information.assert_called_once()
+        assert "다시 실행할 것이 없습니다" in information.call_args.args[2]
+        assert resumable.resume_mode is False
+        assert _history_status(db, 1) == "running", "이력 상태는 건드리지 않는다"
+
+    def test_resume_from_the_first_page_explains_instead_of_entering_a_dead_end(
+        self, resumable, db
+    ):
+        _complete_every_checkpoint(db)
+        resumable._check_incomplete_migration()
+
+        with patch.object(wizard_mod.QMessageBox, "information") as information:
+            resumable._on_resume_clicked()
+
+        information.assert_called_once()
+        assert resumable.resume_mode is False
+        assert resumable.history_id is None
+        assert resumable.pages.currentIndex() == 0, "실행할 것이 없는 실행 페이지로 들어갔습니다"
+        assert resumable.stop_on_error_radio.isEnabled(), "재개하지 않았는데 범위를 잠갔습니다"
+        assert _counts(db) == (1, len(PLAN))
+        assert _history_status(db, 1) == "running"
+
+    def test_pending_work_still_resumes(self, resumable, db):
+        """미완료가 남아 있으면 기존대로 재개로 바뀐다(막는 범위가 넓어지지 않았는지)."""
+        with db.session_scope() as s:
+            s.query(Checkpoint).filter(Checkpoint.partition_name == PLAN[0]).update(
+                {"status": "completed", "rows_processed": 100}
+            )
+        resumable.history_id = 1
+        resumable._frozen_selection = list(PLAN)
+
+        information, workers = self._start(resumable)
+
+        information.assert_not_called()
+        started = [w for w in workers if w.called]
+        assert len(started) == 1
+        assert started[0].call_args.args[1] == PLAN[1:]
+        assert resumable.resume_mode is True
+        assert _counts(db) == (1, len(PLAN))
+
+
 class TestArchiveResumeIgnoresTheList:
     """아카이브 재개는 범위 페이지의 목록 선택을 실행 대상으로 쓰지 않는다."""
 
