@@ -490,6 +490,40 @@ class TestCopyWorkerStages:
             f"cancel 반복 스레드가 도는 중에 연결을 닫았습니다: {alive_at_close}"
         )
 
+    def test_worker_finishing_before_cancel_thread_starts_still_closes_connections(
+        self, registry, estimate, qtbot, monkeypatch
+    ):
+        """cancel 스레드가 아직 시작되기 전에 워커가 finally에 닿아도 연결은 닫혀야 한다.
+
+        stop()은 버퍼를 먼저 취소하고 그다음 cancel 스레드를 만든다. 버퍼 취소만으로 워커가
+        깨어나 원본 cancel을 직접 걸고 끝낼 수 있으므로, 스레드 객체가 '공개됐지만 start 전'인
+        순간에 워커가 join을 부를 수 있었다. 그러면 `RuntimeError: cannot join thread before it
+        is started`가 finally를 끊어 연결이 닫히지 않고, 중지가 오류로 보고됐다
+        (간헐 실패: test_during_python_copy_batch "DB 연결이 닫히지 않았습니다").
+        """
+        import src.core.base_migration_worker as base_module
+
+        class SlowStartThread(threading.Thread):
+            def start(self) -> None:
+                if self.name == "db-cancel":
+                    time.sleep(0.3)  # 그 사이 워커가 finally까지 간다
+                super().start()
+
+        monkeypatch.setattr(base_module.threading, "Thread", SlowStartThread)
+        source, target = FakeSource(_rows(20)), FakeTarget()
+        source.block_copy_no = 3
+        worker = _make_worker(source, target)
+        errors: list[str] = []
+        worker.error.connect(errors.append)
+        worker.start()
+        assert source.copy_blocked.wait(5)
+
+        coordinator, elapsed = self._shutdown(registry)
+        qtbot.wait(50)  # 워커 스레드에서 온 시그널(오류가 있었다면)을 받는다
+
+        assert errors == [], "중지를 오류로 보고했습니다"
+        _assert_clean_copy_shutdown(worker, source, target, coordinator, elapsed)
+
     def test_during_blocked_commit(self, registry, estimate, qtbot):
         source, target = FakeSource(_rows(20)), FakeTarget()
         target.block_commit_no = 2
@@ -792,6 +826,37 @@ class TestArchiveExportShutdown:
         ]
         assert statuses[-1] == "pending", f"중단은 재개 가능한 pending이어야 합니다: {statuses}"
         assert _wait_threads_gone() == []
+
+    def test_final_manifest_save_failure_still_closes_the_connection(self, tmp_path):
+        """마지막 manifest 저장이 실패해도 원본 연결은 닫는다.
+
+        모든 파티션이 끝난 뒤의 저장 실패는 예외로 올라간다. 그 예외가 finally의 나머지
+        (cancel 반복 정지, 연결 close)를 건너뛰면 연결이 열린 채 남는다.
+        """
+        worker = _archive_worker(PostgresToFileArchiveWorker, tmp_path, "postgres_to_file")
+        source = _BlockingCopySource()
+        source.worker = worker
+        worker._create_psycopg2_connection = MagicMock(return_value=source)
+        done = MagicMock(partition_name="point_history_260517", status="completed")
+        worker.checkpoint_manager.get_checkpoints.return_value = [done]
+        store = worker.archive_store
+        load = store.load_or_create
+
+        def load_then_break_save(**kwargs):
+            # 새 manifest를 만들 때의 저장은 성공하고, 그 뒤(마지막 저장)만 실패하게 한다.
+            manifest = load(**kwargs)
+            store.save = MagicMock(side_effect=OSError("disk full"))
+            return manifest
+
+        store.load_or_create = load_then_break_save
+        worker.is_running = True
+        worker._work_finished.clear()
+
+        with pytest.raises(OSError, match="disk full"):
+            worker._execute_migration()
+
+        assert source.closed, "저장 실패로 연결 정리를 건너뛰었습니다"
+        assert worker._work_finished.is_set()
 
     def test_stop_between_check_and_copy_start_is_not_lost(self, registry, tmp_path, qtbot):
         """플래그 확인 뒤·COPY 시작 전에 온 종료도 COPY를 끊는다(cancel 1회로는 놓친다)."""

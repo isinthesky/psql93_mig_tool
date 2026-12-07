@@ -31,6 +31,9 @@
   1회분만 세므로 재개하면 진행량이 뒤로 갑니다.
 - **파티션 완료 판정은 `CopyMigrationWorker._verify_partition_row_count()`의 원본·대상 `COUNT(*)`
   일치로만 합니다**(Python COPY·Server COPY 공통). 다르면 예외 → 체크포인트 `failed`.
+  - 예외(2026-12-07 코드 확인): 원본 파티션이 **없거나 0행**이면 대상을 보지 않고 0건 `completed`로 기록합니다
+    (`_migrate_partition_with_copy`·`_migrate_partition_server_copy`의 시작 부분). 대상에 옛 행이 있어도 그대로
+    남습니다. `completed` 기록만으로 "대상이 원본과 같다"고 단정하지 않습니다.
 - Python COPY의 `CopyStreamBuffer`: 행 수·마지막 키는 **소비자(대상에 넘긴 데이터)** 기준,
   CSV 레코드 경계(`_CsvRecordTracker`, 따옴표 인식)로 셉니다. 커밋 전 `assert_fully_consumed()`로
   생산량 == 소비량을 확인합니다. 취소·오류에서 `read()`는 짧은 EOF가 아니라 예외를 던집니다.
@@ -120,5 +123,12 @@
   `_cancel_connections_async()`를 쓴다(아카이브 워커 포함). 연결을 닫기 전에는 `_stop_cancel_retries()`로
   cancel 반복을 멈춘다(psycopg2 cancel·close 경합). `CopyMigrationWorker`·아카이브 워커의 finally 모두
   close 앞에서 부른다.
+- cancel 스레드를 만들고 넘기는 일과 작업 종료 판정은 `_cancel_lock` 안에서만 한다. 스레드는 **start한 뒤에**
+  `_cancel_thread`에 넣는다 — 먼저 넣으면 워커가 시작 전 스레드를 join해 `RuntimeError`가 나고 finally의
+  연결 close를 건너뛴다(중지가 오류로 보고된다).
+- 워커 finally에서 예외를 올릴 수 있는 단계(manifest 저장 등)는 안쪽 `try`로 감싸고, cancel 정지·연결 close는
+  바깥 `finally`에 둔다.
+- 한계: `_stop_cancel_retries()`는 cancel 스레드를 `CANCEL_RETRY_INTERVAL + 2초`만 기다린다. `cancel()`이 그보다
+  오래 막히면(네트워크 단절 등) 살아 있는 cancel과 close가 겹칠 수 있다.
 - 테스트: `tests/core/test_worker_shutdown.py`(단계별 종료·timeout 강제 종료·임시 파일/잠금/스레드 누수),
   `tests/test_main_shutdown.py`(배선·중첩 모달 루프 종료).

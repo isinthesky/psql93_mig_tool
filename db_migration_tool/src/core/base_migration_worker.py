@@ -88,6 +88,9 @@ class BaseMigrationWorker(QThread, metaclass=QThreadABCMeta):
         # 취소 보조: 작업이 끝났음을 cancel 반복 스레드에 알린다.
         self._work_finished = threading.Event()
         self._cancel_thread: threading.Thread | None = None
+        # cancel 스레드의 '공개'와 작업 종료 판정을 묶는다. 잠금 없이는 UI 스레드가 스레드
+        # 객체를 넣고 start하기 전에 워커가 그것을 join할 수 있다(RuntimeError → 연결 미종료).
+        self._cancel_lock = threading.Lock()
 
     def start(self, priority: QThread.Priority = QThread.Priority.InheritPriority) -> None:
         """스레드를 띄우고 앱 종료 레지스트리에 등록한다(감사 M-13)."""
@@ -181,11 +184,6 @@ class BaseMigrationWorker(QThread, metaclass=QThreadABCMeta):
         psycopg2/psycopg의 cancel()은 다른 스레드에서 불러도 안전하지만 서버에 새 소켓을
         여는 네트워크 호출이라 UI 스레드에서 직접 부르지 않는다.
         """
-        if self._cancel_thread is not None and self._cancel_thread.is_alive():
-            return
-        if self._work_finished.is_set():
-            # 작업이 이미 끝나(연결을 닫는 중) — 닫히는 연결에 cancel을 겹쳐 보내지 않는다.
-            return
 
         def run() -> None:
             deadline = time.monotonic() + self.CANCEL_RETRY_SECONDS
@@ -197,8 +195,16 @@ class BaseMigrationWorker(QThread, metaclass=QThreadABCMeta):
                 if time.monotonic() > deadline:
                     return
 
-        self._cancel_thread = threading.Thread(target=run, name="db-cancel", daemon=True)
-        self._cancel_thread.start()
+        with self._cancel_lock:
+            if self._cancel_thread is not None and self._cancel_thread.is_alive():
+                return
+            if self._work_finished.is_set():
+                # 작업이 이미 끝나(연결을 닫는 중) — 닫히는 연결에 cancel을 겹쳐 보내지 않는다.
+                return
+            thread = threading.Thread(target=run, name="db-cancel", daemon=True)
+            # 시작한 뒤에만 공개한다. `_stop_cancel_retries()`가 보는 스레드는 항상 join할 수 있다.
+            thread.start()
+            self._cancel_thread = thread
 
     def _stop_cancel_retries(self) -> None:
         """연결을 닫기 직전에 부른다: cancel 반복 스레드를 끝내고 잠깐 기다린다.
@@ -206,8 +212,11 @@ class BaseMigrationWorker(QThread, metaclass=QThreadABCMeta):
         psycopg2의 cancel()과 close()가 다른 스레드에서 겹치면 해제된 cancel 핸들을 쓸 수 있다.
         앱 종료(M-13)는 모든 워커에 cancel 반복을 거므로 닫기 전에 반드시 멈춘다.
         """
-        self._work_finished.set()
-        thread = self._cancel_thread
+        # 잠금 안에서 종료를 세운다: 이 뒤로는 새 cancel 스레드가 생기지 않고,
+        # 이미 만들어진 스레드는 시작된 상태로 여기서 보인다.
+        with self._cancel_lock:
+            self._work_finished.set()
+            thread = self._cancel_thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(self.CANCEL_RETRY_INTERVAL + 2.0)
 

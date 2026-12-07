@@ -579,20 +579,24 @@ class PostgresToFileArchiveWorker(ArchiveMigrationWorkerBase):
             failure = exc
             raise
         finally:
-            if manifest is not None:
-                try:
-                    self.archive_store.save(manifest)
-                except Exception as save_exc:
-                    # 원래 예외를 가리지 않는다. 원래 예외가 없을 때만 저장 실패를 올린다.
-                    if failure is None:
-                        raise
-                    self._log(f"manifest 최종 저장 실패: {save_exc}", "ERROR")
-            self._stop_cancel_retries()  # cancel 반복과 close가 겹치지 않게(M-13)
-            if self.source_conn is not None:
-                try:
-                    self.source_conn.close()
-                except Exception:
-                    pass
+            # 저장이 실패해 예외를 올리더라도 연결은 닫는다. 예전에는 저장 실패를 올리는
+            # 순간 아래 정리를 건너뛰어 원본 연결이 열린 채 남았다.
+            try:
+                if manifest is not None:
+                    try:
+                        self.archive_store.save(manifest)
+                    except Exception as save_exc:
+                        # 원래 예외를 가리지 않는다. 원래 예외가 없을 때만 저장 실패를 올린다.
+                        if failure is None:
+                            raise
+                        self._log(f"manifest 최종 저장 실패: {save_exc}", "ERROR")
+            finally:
+                self._stop_cancel_retries()  # cancel 반복과 close가 겹치지 않게(M-13)
+                if self.source_conn is not None:
+                    try:
+                        self.source_conn.close()
+                    except Exception:
+                        pass
 
     def _export_partition(self, partition_name: str, checkpoint: Any, manifest):
         copy_method = "FILE_ARCHIVE_EXPORT"
