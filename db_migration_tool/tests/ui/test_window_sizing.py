@@ -41,3 +41,44 @@ class TestClampToAvailable:
 
         assert size.width() >= 1
         assert size.height() >= 1
+
+
+def test_scrollable_page_hint_leaves_room_for_the_vertical_scrollbar(qapp):
+    """높이가 모자라 세로 막대가 생겨도, 그 막대 폭 때문에 가로 스크롤까지 생기면 안 된다."""
+    from PySide6.QtWidgets import QWidget
+
+    from src.ui.widgets.window_sizing import ScrollablePage
+
+    page = QWidget()
+    page.setMinimumSize(400, 600)
+    scroll = ScrollablePage(page)
+    try:
+        scroll.resize(scroll.sizeHint().width(), 300)
+        scroll.show()
+        qapp.processEvents()
+
+        assert scroll.verticalScrollBar().maximum() > 0
+        assert scroll.horizontalScrollBar().maximum() == 0
+    finally:
+        scroll.close()
+        scroll.deleteLater()
+
+
+def test_scrollable_page_does_not_scroll_at_its_hint_size(qapp):
+    from PySide6.QtWidgets import QWidget
+
+    from src.ui.widgets.window_sizing import ScrollablePage
+
+    page = QWidget()
+    page.setMinimumSize(400, 600)
+    scroll = ScrollablePage(page)
+    try:
+        scroll.resize(scroll.sizeHint())
+        scroll.show()
+        qapp.processEvents()
+
+        assert scroll.verticalScrollBar().maximum() == 0
+        assert scroll.horizontalScrollBar().maximum() == 0
+    finally:
+        scroll.close()
+        scroll.deleteLater()

@@ -53,6 +53,11 @@ def resize_within_screen(
     widget.resize(preferred if available is None else clamp_to_available(preferred, available))
 
 
+def _minimum_size_of(page: QWidget) -> QSize:
+    """페이지가 줄어들 수 있는 가장 작은 크기. 레이아웃이 요구하는 값과 setMinimumSize 중 큰 쪽."""
+    return page.minimumSizeHint().expandedTo(page.minimumSize())
+
+
 class _PageHolder(QWidget):
     """페이지를 꽉 채워 담는 틀.
 
@@ -67,7 +72,7 @@ class _PageHolder(QWidget):
         page.setParent(self)
 
     def minimumSizeHint(self) -> QSize:
-        return self._page.minimumSizeHint()
+        return _minimum_size_of(self._page)
 
     def sizeHint(self) -> QSize:
         return self._page.sizeHint()
@@ -100,5 +105,9 @@ class ScrollablePage(QScrollArea):
         # QScrollArea 기본 sizeHint는 글꼴 기준 상한(약 36×24글자)으로 잘려 페이지 크기를 반영하지
         # 못한다. 페이지가 스크롤 없이 들어가는 가장 작은 크기를 내서, 창의 sizeHint가 스크롤을
         # 넣기 전의 최소 크기와 같아지게 한다. 줄어들 수 있는 최소 크기(minimumSizeHint)는 그대로 작다.
+        #
+        # 폭에는 세로 스크롤 막대 자리를 더한다. 화면이 낮아 세로 막대가 생기면 그만큼 내용 폭이
+        # 줄어드는데, 자리를 잡아 두지 않으면 페이지가 창 폭에 딱 맞을 때 가로 스크롤까지 생긴다.
         frame = 2 * self.frameWidth()
-        return self._page.minimumSizeHint() + QSize(frame, frame)
+        bar = self.verticalScrollBar().sizeHint().width()
+        return _minimum_size_of(self._page) + QSize(frame + bar, frame)
