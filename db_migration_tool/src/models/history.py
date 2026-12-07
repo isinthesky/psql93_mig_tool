@@ -78,6 +78,10 @@ PLAN_VERSION = 1
 DEFAULT_SCHEMA = "public"
 
 
+# 이력에 남기는 에러 처리 값. 화면 표기는 UI(MigrationWizardBase)가 정한다.
+ERROR_STRATEGIES: tuple[str, ...] = ("stop", "skip")
+
+
 def _sha256(domain: str, payload: Any) -> str:
     body = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(f"{domain}\n{body}".encode()).hexdigest()
@@ -553,6 +557,7 @@ class MigrationHistoryItem:
         plan_fingerprint: str | None = None,
         legacy_adopted_at: datetime | None = None,
         legacy_supplemented: list[str] | None = None,
+        error_strategy: str | None = None,
     ):
         self.id = id
         self.profile_id = profile_id
@@ -575,6 +580,8 @@ class MigrationHistoryItem:
         self.legacy_adopted_at = legacy_adopted_at
         # 채택 때 보충한 파티션(원본에 없을 수 있는 이름). 채택하지 않았거나 기록이 없으면 [].
         self.legacy_supplemented = list(legacy_supplemented or [])
+        # 실행할 때의 에러 처리("stop"/"skip"). 기록이 없으면 None.
+        self.error_strategy = error_strategy
 
     @classmethod
     def from_db_model(cls, db_history: MigrationHistory) -> MigrationHistoryItem:
@@ -600,6 +607,7 @@ class MigrationHistoryItem:
             plan_fingerprint=db_history.plan_fingerprint,
             legacy_adopted_at=db_history.legacy_adopted_at,
             legacy_supplemented=_name_list(db_history.legacy_supplemented),
+            error_strategy=db_history.error_strategy,
         )
 
 
@@ -710,17 +718,23 @@ class HistoryManager:
         source_status: str | None = None,
         target_status: str | None = None,
         total_rows: int = 0,
+        error_strategy: str | None = None,
     ) -> MigrationHistoryItem:
         """이력 + 계획된 모든 checkpoint를 한 트랜잭션으로 만든다(H-08, H-09).
 
         불변 계획(endpoint 지문, mode, schema, planned set/count/hash, plan 지문)을 함께
         기록한다. 어느 checkpoint에서든 실패하면 이력까지 전부 rollback된다.
 
+        `error_strategy`("stop"/"skip")는 재개 때 같은 방식으로 돌리려고 남긴다. 계획 지문에는
+        들어가지 않는다 — 무엇을 어디로 옮기는지를 바꾸지 않는다. None이면 기록하지 않는다.
+
         Raises:
-            ValueError: 저장되지 않은 프로필, 빈 계획, 중복 파티션.
+            ValueError: 저장되지 않은 프로필, 빈 계획, 중복 파티션, 모르는 error_strategy.
         """
         if profile.id is None:
             raise ValueError("저장되지 않은 프로필로는 이력을 만들 수 없습니다")
+        if error_strategy is not None and error_strategy not in ERROR_STRATEGIES:
+            raise ValueError(f"모르는 error_strategy입니다: {error_strategy!r}")
         plan = MigrationPlan.from_profile(profile, partitions, schema)
         now = datetime.now()
         db_history = self.repo.create_with_checkpoints(
@@ -734,6 +748,7 @@ class HistoryManager:
             source_connection_status=source_status,
             target_connection_status=target_status,
             connection_check_time=now if source_status or target_status else None,
+            error_strategy=error_strategy,
             **plan.to_columns(),
         )
         return MigrationHistoryItem.from_db_model(db_history)

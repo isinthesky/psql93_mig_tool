@@ -80,8 +80,10 @@ Dialog                                         └─ QDialog
 - 미완료가 0개인 이력(`check.pending`이 빔)은 재개로 들어가지 않고, 같은 창 재시작에서도 **새 이력을 만들지 않습니다**
   (`MigrationWizardBase._explain_nothing_pending()`, 두 진입점 `_on_resume_clicked`·`start_migration`). 이력 상태는
   건드리지 않습니다 — 완료로 정리하려면 방향별 결과 검증이 먼저입니다(checkpoint `completed`만으로는 부족, `src/core/CLAUDE.md`).
-- 에러 처리(중단/건너뛰기)는 이력에 저장하지 않습니다. 재개는 '이어서 진행'을 누른 순간의 화면 값으로 고정됩니다
-  (창을 열고 바로 재개하면 기본값 '중단').
+- 에러 처리(중단/건너뛰기)는 이력에 남기고(`migration_history.error_strategy`, 계획 지문에는 넣지 않음) 재개 때
+  **원래 값으로 되살린 뒤 잠급니다**(`MigrationWizardBase._restore_error_strategy()` → `_lock_options_for_resume()` 순서).
+  재개에서 에러 처리를 바꿀 수는 없습니다. 기록이 없는 이력(이 컬럼 이전)과 모르는 값은 '이어서 진행'을 누른 순간의
+  화면 값으로 고정됩니다(창을 열고 바로 재개하면 기본값 '중단'). 미완료 안내에 어떤 값으로 재개하는지 표시합니다.
 - 실행을 한 번 시작한 창은 그 실행에 묶입니다(실행 페이지의 '이전'이 꺼짐, `_update_nav_state`).
 - 확인: `tests/ui/test_history_guards.py`의 `TestResumeLocksScope`, `TestResumeErrorPolicy`, `TestResumeWithNothingPending`,
   `TestNothingPendingNeverStartsANewRun`, `TestArchiveResumeIgnoresTheList`.

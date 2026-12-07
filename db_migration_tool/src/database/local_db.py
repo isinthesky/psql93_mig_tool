@@ -76,6 +76,9 @@ class MigrationHistory(Base):
     # 채택 때 범위 대비 누락으로 보충한 파티션(JSON, 정렬). 명명 규칙으로 만든 '있을 수 있는
     # 이름'이라 원본에 없을 수 있다 — 아카이브 워커는 이 이름만 원본 부재를 0건 완료로 닫는다.
     legacy_supplemented: Mapped[str | None] = mapped_column(Text)
+    # 실행할 때의 에러 처리: "stop"(중단) | "skip"(파티션 단위 건너뛰기). 계획 지문에는 넣지 않는다.
+    # NULL = 이 컬럼이 생기기 전 이력 → 재개는 화면의 현재 값으로 고정된다(기존 동작).
+    error_strategy: Mapped[str | None] = mapped_column(String(10))
 
 
 class Checkpoint(Base):
@@ -215,6 +218,7 @@ class LocalDatabase:
         ("migration_history", "plan_fingerprint", "VARCHAR(64)"),
         ("migration_history", "legacy_adopted_at", "DATETIME"),
         ("migration_history", "legacy_supplemented", "TEXT"),
+        ("migration_history", "error_strategy", "VARCHAR(10)"),
     )
 
     def _migrate_schema(self):
@@ -223,7 +227,12 @@ class LocalDatabase:
         없는 컬럼만 골라 추가한다(PRAGMA table_info 기준, 몇 번 실행해도 같다).
         예전에는 모든 ALTER의 예외를 삼켜 '이미 있음'과 '추가 실패'를 구분하지 못했다.
         추가에 실패한 채 올라가면 이후 모든 이력 조회가 'no such column'으로 깨지므로,
-        여기서는 한 트랜잭션으로 추가하고 실패하면 그대로 올린다.
+        실패하면 그대로 올린다.
+
+        전체가 한 트랜잭션은 아니다. SQLite 드라이버의 기본 모드에서 ALTER는 바로 커밋되어
+        중간에 실패하면 앞서 추가한 컬럼은 남는다(2026-12-07 확인). 다음 실행이 없는 컬럼만
+        마저 추가하므로 다시 실행하면 끝난다. 그래서 여기 추가하는 컬럼은 nullable이거나
+        DEFAULT가 있어야 한다 — 일부만 추가된 상태에서도 기존 행이 유효해야 한다.
         """
         if self.engine is None:
             raise RuntimeError("데이터베이스가 초기화되지 않았습니다.")

@@ -561,7 +561,8 @@ class FileArchiveMigrationDialog(MigrationWizardBase):
         self.incomplete_label.setText(
             "이전에 중단된 작업이 있습니다.\n"
             f"날짜: {incomplete.start_date} ~ {incomplete.end_date}\n"
-            f"진행: {self._describe_progress(incomplete)}\n\n"
+            f"진행: {self._describe_progress(incomplete)}\n"
+            f"{self._describe_error_strategy(incomplete)}\n"
             "이어서 진행하면 미완료 파티션만 다시 실행합니다."
         )
 
@@ -585,6 +586,8 @@ class FileArchiveMigrationDialog(MigrationWizardBase):
         # 재개 대상은 남아 있는 checkpoint가 아니라 불변 계획 기준 미완료다.
         self._frozen_selection = list(check.pending)
         # 실행 대상이 고정됐으므로 범위 페이지는 바꿀 수 없게 한다(DB 마법사와 같은 규칙).
+        # 에러 처리는 원래 작업의 값으로 되살린 뒤 잠근다.
+        self._restore_error_strategy(self._incomplete_history)
         self._lock_options_for_resume()
         if check.supplemented:
             self.add_log(
@@ -1115,6 +1118,7 @@ class FileArchiveMigrationDialog(MigrationWizardBase):
                     source_status=self.source_status_message,
                     target_status=self.target_status_message,
                     total_rows=planned_rows,
+                    error_strategy=self.error_strategy,
                 )
             except Exception as exc:
                 QMessageBox.critical(

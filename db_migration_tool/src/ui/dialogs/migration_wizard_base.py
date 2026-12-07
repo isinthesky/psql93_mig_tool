@@ -51,7 +51,7 @@ from PySide6.QtWidgets import (
 
 from src.core.base_migration_worker import BaseMigrationWorker
 from src.core.table_types import TableType
-from src.models.history import CheckpointManager, MigrationHistoryItem
+from src.models.history import ERROR_STRATEGIES, CheckpointManager, MigrationHistoryItem
 from src.ui.dialogs.partition_list import PartitionListMixin
 from src.ui.dialogs.scan_host import ScanHostMixin
 from src.ui.theme import TEXT_MUTED, log_color
@@ -80,6 +80,7 @@ class MigrationWizardBase(PartitionListMixin, ScanHostMixin, QDialog):
     incomplete_group: QGroupBox
     table_type_checkboxes: dict[TableType, QCheckBox]
     stop_on_error_radio: QRadioButton
+    skip_on_error_radio: QRadioButton
     start_date_edit: QDateEdit
     end_date_edit: QDateEdit
     discover_btn: QPushButton
@@ -174,6 +175,32 @@ class MigrationWizardBase(PartitionListMixin, ScanHostMixin, QDialog):
         percent = min(100, int(done / planned * 100))
         # 분모는 실행 시작 시점의 추정치다. 정확한 값처럼 쓰지 않는다.
         return f"{done:,} / 약 {planned:,} rows ({percent}%)"
+
+    ERROR_STRATEGY_LABELS = {"stop": "중단", "skip": "건너뛰기"}
+
+    def _recorded_error_strategy(self, history: MigrationHistoryItem | None) -> str | None:
+        """이력에 남은 에러 처리 값. 기록이 없거나 모르는 값이면 None."""
+        value = getattr(history, "error_strategy", None)
+        return value if value in ERROR_STRATEGIES else None
+
+    def _describe_error_strategy(self, history: MigrationHistoryItem) -> str:
+        """미완료 안내에 넣는 한 줄. 기록이 없으면 빈 문자열(줄을 넣지 않는다)."""
+        value = self._recorded_error_strategy(history)
+        if value is None:
+            return ""
+        return f"에러 처리: {self.ERROR_STRATEGY_LABELS[value]}(원래 작업의 설정)\n"
+
+    def _restore_error_strategy(self, history: MigrationHistoryItem | None) -> None:
+        """재개 직전: 에러 처리를 원래 작업의 값으로 맞춘다(잠그기 전에 부른다).
+
+        기록이 없는 이력(이 값을 남기기 전에 만든 것)은 화면의 현재 값을 그대로 둔다.
+        """
+        value = self._recorded_error_strategy(history)
+        if value is None:
+            return
+        radio = self.stop_on_error_radio if value == "stop" else self.skip_on_error_radio
+        radio.setChecked(True)  # toggled → _on_error_strategy_changed가 error_strategy를 맞춘다
+        self.error_strategy = value
 
     def _on_new_run_clicked(self) -> None:
         # 아무것도 알려주지 않는 확인 창 대신, 그 자리에서 상태를 바꾼다.

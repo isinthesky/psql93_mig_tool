@@ -66,7 +66,19 @@ NEW_HISTORY_COLUMNS = {
     "plan_fingerprint",
     "legacy_adopted_at",
     "legacy_supplemented",
+    "error_strategy",
 }
+
+# 직전 출시본(1.2.10) 스키마: 불변 계획 컬럼까지 있고 error_strategy만 없다
+V1210_DDL = V127_DDL.replace(
+    "connection_check_time DATETIME, PRIMARY KEY (id)",
+    "connection_check_time DATETIME, plan_version INTEGER, migration_mode VARCHAR(40), "
+    "schema_name VARCHAR(63), source_fingerprint VARCHAR(64), target_fingerprint VARCHAR(64), "
+    "endpoint_label TEXT, planned_partitions TEXT, planned_count INTEGER, "
+    "planned_hash VARCHAR(64), plan_fingerprint VARCHAR(64), legacy_adopted_at DATETIME, "
+    "legacy_supplemented TEXT, PRIMARY KEY (id)",
+)
+assert V1210_DDL != V127_DDL
 
 HISTORY_ROWS = 56  # Windows 사용자 DB 규모
 
@@ -110,7 +122,7 @@ def _columns(path: str, table: str) -> set[str]:
         con.close()
 
 
-@pytest.mark.parametrize("ddl", [V1_DDL, V127_DDL], ids=["v1.0", "v1.2.7"])
+@pytest.mark.parametrize("ddl", [V1_DDL, V127_DDL, V1210_DDL], ids=["v1.0", "v1.2.7", "v1.2.10"])
 class TestUpgradeFromOldFile:
     def test_new_columns_are_added_and_rows_survive(self, tmp_path, monkeypatch, ddl):
         path = str(tmp_path / "db_migration.db")
@@ -135,6 +147,8 @@ class TestUpgradeFromOldFile:
             assert sample.total_rows == 7000 and sample.processed_rows == 3500
             assert all(h.plan_version is None for h in items)
             assert all(h.planned_hash is None for h in items)
+            # 에러 처리를 기록하기 전 이력은 값이 없다(재개 때 화면 값으로 고정되는 기존 동작).
+            assert all(h.error_strategy is None for h in items)
         finally:
             db.close()
 
@@ -162,4 +176,30 @@ def test_fresh_database_has_the_new_columns(tmp_path):
     db.db_path = path
     db.initialize()
     db.close()
+    assert NEW_HISTORY_COLUMNS <= _columns(path, "migration_history")
+
+
+def test_a_half_finished_upgrade_is_completed_by_the_next_start(tmp_path, monkeypatch):
+    """컬럼 추가는 한 트랜잭션이 아니다(SQLite DDL은 바로 커밋된다).
+
+    중간에 실패하면 앞의 컬럼은 남는다. 다음 실행이 '없는 컬럼만' 마저 추가해 끝내야 한다.
+    """
+    path = str(tmp_path / "db_migration.db")
+    _build_old_db(path, V127_DDL)
+    columns = LocalDatabase._ADDED_COLUMNS
+    broken = (*columns[:-1], ("migration_history", columns[-1][1], "NOT A TYPE ("))
+    monkeypatch.setattr(LocalDatabase, "_ADDED_COLUMNS", broken)
+    first = LocalDatabase()
+    first.db_path = path
+    with pytest.raises(Exception):  # noqa: B017, PT011 — 드라이버 오류 종류는 중요하지 않다
+        first.initialize()
+    first.close()
+    assert "plan_version" in _columns(path, "migration_history"), "앞의 컬럼은 남아 있다"
+
+    monkeypatch.setattr(LocalDatabase, "_ADDED_COLUMNS", columns)
+    second = LocalDatabase()
+    second.db_path = path
+    second.initialize()
+    second.close()
+
     assert NEW_HISTORY_COLUMNS <= _columns(path, "migration_history")

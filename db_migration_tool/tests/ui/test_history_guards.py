@@ -141,9 +141,9 @@ class TestWizardCreatesPlanAtomically:
 # ---------------------------------------------------------------- H-08
 
 
-def _planned_history(profile=None) -> int:
+def _planned_history(profile=None, error_strategy=None) -> int:
     item = HistoryManager().create_planned_history(
-        profile or _profile(), PLAN, "2026-01-01", "2026-01-03"
+        profile or _profile(), PLAN, "2026-01-01", "2026-01-03", error_strategy=error_strategy
     )
     assert item.id is not None
     return item.id
@@ -743,8 +743,13 @@ class TestResumeLocksScope:
         assert dlg.start_date_edit.isEnabled()
 
 
+def _set_recorded_error_strategy(db, value: str | None) -> None:
+    with db.session_scope() as s:
+        s.query(MigrationHistory).update({"error_strategy": value})
+
+
 class TestResumeErrorPolicy:
-    """에러 처리는 이력에 저장하지 않는다. 재개는 '이어서 진행'을 누른 순간의 화면 값으로 돈다."""
+    """재개는 원래 작업의 에러 처리로 돈다. 기록이 없는 옛 이력만 화면 값으로 고정된다."""
 
     def _start(self, dlg):
         security = MagicMock(passphrase=None, allow_legacy_unverified=False)
@@ -762,7 +767,57 @@ class TestResumeErrorPolicy:
         started[0].assert_called_once()
         return started[0].return_value
 
+    @pytest.mark.parametrize("recorded", ["skip", "stop"])
+    def test_resume_restores_the_recorded_policy(self, resumable, db, recorded):
+        """'건너뛰기'로 돌리던 작업을 새 창에서 재개하면 '중단'으로 돌던 문제."""
+        _set_recorded_error_strategy(db, recorded)
+        resumable._check_incomplete_migration()
+        # 화면은 기록과 반대로 둔다 — 되살리는 것이 화면 값이 아니라 기록임을 본다.
+        other = (
+            resumable.stop_on_error_radio if recorded == "skip" else resumable.skip_on_error_radio
+        )
+        other.setChecked(True)
+
+        resumable._on_resume_clicked()
+        worker = self._start(resumable)
+
+        assert resumable.error_strategy == recorded
+        assert resumable.skip_on_error_radio.isChecked() is (recorded == "skip")
+        assert not resumable.stop_on_error_radio.isEnabled()
+        assert not resumable.skip_on_error_radio.isEnabled()
+        assert worker.skip_on_error is (recorded == "skip")
+
+    def test_the_notice_says_which_policy_resume_will_use(self, resumable, db):
+        _set_recorded_error_strategy(db, "skip")
+
+        resumable._check_incomplete_migration()
+
+        assert "에러 처리: 건너뛰기" in resumable.incomplete_label.text()
+
+    def test_unknown_recorded_value_is_ignored(self, resumable, db):
+        _set_recorded_error_strategy(db, "explode")
+        resumable._check_incomplete_migration()
+
+        resumable._on_resume_clicked()
+        worker = self._start(resumable)
+
+        assert worker.skip_on_error is False
+        assert "에러 처리" not in resumable.incomplete_label.text()
+
+    def test_new_run_records_the_policy_it_ran_with(self, resumable, db):
+        resumable._on_new_run_clicked()
+        resumable.skip_on_error_radio.setChecked(True)
+        resumable._frozen_selection = ["point_history_270101"]
+
+        self._start(resumable)
+
+        with db.session_scope() as s:
+            newest = s.query(MigrationHistory).order_by(MigrationHistory.id.desc()).first()
+            assert newest.id == 2
+            assert newest.error_strategy == "skip"
+
     def test_resume_from_a_fresh_window_uses_stop(self, resumable):
+        """기록이 없는 이력(이 컬럼 이전에 만든 것)은 화면 값으로 고정된다 — 기본값 '중단'."""
         resumable._on_resume_clicked()
 
         worker = self._start(resumable)

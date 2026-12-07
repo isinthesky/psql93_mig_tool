@@ -878,7 +878,8 @@ class MigrationWizardDialog(MigrationWizardBase):
         self.incomplete_label.setText(
             "이전에 중단된 마이그레이션이 있습니다.\n"
             f"날짜: {incomplete.start_date} ~ {incomplete.end_date}\n"
-            f"진행: {self._describe_progress(incomplete)}\n\n"
+            f"진행: {self._describe_progress(incomplete)}\n"
+            f"{self._describe_error_strategy(incomplete)}\n"
             "‘이어서 진행’을 선택하면 옵션 변경 없이 미완료 파티션만 재개합니다."
         )
 
@@ -926,7 +927,8 @@ class MigrationWizardDialog(MigrationWizardBase):
         except Exception:
             pass
 
-        # 재개 모드에서는 옵션 변경 불가
+        # 재개 모드에서는 옵션 변경 불가. 에러 처리는 원래 작업의 값으로 되살린 뒤 잠근다.
+        self._restore_error_strategy(self._incomplete_history)
         self._lock_options_for_resume()
 
         self._force_python_copy_for_resume()
@@ -1301,6 +1303,7 @@ class MigrationWizardDialog(MigrationWizardBase):
                     source_status=source_status,
                     target_status=target_status,
                     total_rows=planned_rows,
+                    error_strategy=self.error_strategy,
                 )
             except Exception as exc:
                 QMessageBox.critical(
