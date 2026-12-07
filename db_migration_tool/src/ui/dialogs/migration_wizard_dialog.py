@@ -8,7 +8,7 @@
 - 기존 데이터 존재 시: 경고+확인(C) (빈 테이블이면 자동 진행)
 - 에러 처리: 파티션 단위 skip 지원
 - 재개(resume): 원클릭 + 옵션 잠금
-- 기본 날짜 범위: 최근 7일
+- 기본 날짜 범위: 오늘 하루
 - 파티션 탐색/완료여부 확인: UI 멈춤 방지를 위해 워커 스레드로 수행
 """
 
@@ -156,9 +156,10 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
         # 제한 모드 게이트를 타지 않은 시작 버튼이 남는다.
         self._set_run_state("idle")
 
-        # 기본 날짜: 최근 7일
+        # 기본 날짜: 오늘 하루(파일 아카이브 마법사와 같다). 넓게 잡아 두면 하루치만 옮기려다
+        # 날짜를 바꾸지 않았을 때 여러 날 파티션이 한꺼번에 선택된다. 넓은 범위는 프리셋으로 고른다.
         today = datetime.now().date()
-        self.start_date_edit.setDate(to_qdate(today - timedelta(days=6)))
+        self.start_date_edit.setDate(to_qdate(today))
         self.end_date_edit.setDate(to_qdate(today))
 
         # 미완료 작업 확인 + 연결 체크
