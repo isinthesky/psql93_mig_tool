@@ -57,12 +57,17 @@ PostgreSQL 소스의 행 수는 플래너 통계 기반 **추정치**입니다. 
 - 확인: `tests/ui/dialogs/test_scope_page_grouping.py`.
 
 ## 창 크기 규칙
-- 대화상자는 `resize()` 대신 `widgets/window_sizing.py`의 `resize_within_screen()`을 씁니다.
+- 창(대화상자·메인 창)은 `resize()`·`setGeometry()` 대신 `widgets/window_sizing.py`의 `resize_within_screen()`을 씁니다.
   고정 픽셀 크기가 화면 가용 영역(작업 표시줄·배율 반영)보다 크면 맨 아래 버튼 줄이 화면 밖으로 나갑니다.
-- 마법사 단계 페이지는 `ScrollablePage`로 감싸 스택에 넣고, UI를 다 만든 뒤
-  `resize_within_screen(..., fit_content=True)`를 부릅니다.
-- **누르지 못하면 작업이 막히는 버튼(이동 버튼 줄, 실행 페이지의 시작·일시정지·작업 취소)은 스크롤 영역 밖에 둡니다.**
-- 확인: `tests/ui/dialogs/test_dialog_fits_screen.py`(1080p 100/125/150% 가용 크기). 페이지에 위젯을 추가하면 이 테스트로 봅니다.
+- 크기는 두 번 맞춰집니다. 만들 때는 테두리 여유(`FRAME_ALLOWANCE`)를 두고 줄이고, 표시 직후에는 실제 테두리·실제 화면으로
+  다시 확인합니다(처음 표시: 여유가 있으면 스크롤이 없어질 만큼 키움 / 표시할 때마다: 화면보다 크면 줄이고 밖으로 나갔으면 옮김).
+- 내용이 화면보다 클 수 있는 창은 내용을 `ScrollablePage`로 감싸고, UI를 다 만든 뒤
+  `resize_within_screen(..., fit_content=True)`를 부릅니다. 감싸지 않으면 레이아웃 최소 크기 아래로 줄지 않아 화면을 넘습니다
+  (마법사 단계 페이지, 연결 설정 창의 탭).
+- **누르지 못하면 작업이 막히는 버튼(이동 버튼 줄, 실행 페이지의 시작·일시정지·작업 취소, 저장/취소)은 스크롤 영역 밖에 둡니다.**
+- 테스트에서 창 크기를 픽셀 값으로 단정하지 않습니다. 내용 크기는 글꼴·플랫폼(Windows/macOS/offscreen)마다 다릅니다.
+- 확인: `tests/ui/dialogs/test_dialog_fits_screen.py`(1080p 100/125/150% 가용 크기), `tests/ui/test_window_sizing.py`.
+  페이지에 위젯을 추가하면 이 테스트로 봅니다. `make test`(macOS 플랫폼)와 `QT_QPA_PLATFORM=offscreen` 둘 다 통과해야 합니다.
 
 ## 실행 상태 전파
 두 마법사는 실행 여부가 바뀔 때 `migration_running_changed(bool)`를 발행하고, `MainWindow`가

@@ -25,6 +25,7 @@ from src.ui.dialogs.history_dialog import HistoryDialog
 from src.ui.dialogs.log_viewer_dialog import LogViewerDialog
 from src.ui.dialogs.migration_wizard_dialog import MigrationWizardDialog
 from src.ui.viewmodels.main_viewmodel import MainViewModel
+from src.ui.widgets.window_sizing import resize_within_screen
 
 
 class MainWindow(QMainWindow):
@@ -66,7 +67,9 @@ class MainWindow(QMainWindow):
     def setup_ui(self):
         """UI 초기화"""
         self.setWindowTitle("DB 마이그레이션 도구")
-        self.setGeometry(100, 100, 480, 600)
+        # 위치는 표시 직후 화면 안으로 보정된다(1080p 150%에서 y=100 + 높이 600은 아래가 잘린다).
+        resize_within_screen(self, 480, 600)
+        self.move(100, 100)
 
         # 중앙 위젯
         central_widget = QWidget()

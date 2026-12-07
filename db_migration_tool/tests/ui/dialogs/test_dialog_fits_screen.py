@@ -230,3 +230,90 @@ def test_pages_never_need_horizontal_scrolling(styled_app, monkeypatch, factory,
     finally:
         dialog.close()
         dialog.deleteLater()
+
+
+def _pump(app) -> None:
+    # LayoutRequest는 한 단계씩 위로 전달된다(페이지 → 틀 → 스크롤 영역).
+    for _ in range(5):
+        app.processEvents()
+
+
+def test_scope_page_scroll_follows_a_warning_that_appears_later(styled_app, monkeypatch):
+    """범위 페이지를 보는 중에 경고 문구가 나타나면 그만큼 스크롤 범위가 늘어야 한다."""
+    _use_screen(monkeypatch, SCREEN_1080P_150)
+    dialog = _make_wizard()
+    try:
+        dialog.show()
+        dialog.pages.setCurrentIndex(1)
+        _pump(styled_app)
+        scroll = _current_scroll_page(dialog)
+        page = scroll._page
+        before_min = page.minimumSizeHint().height()
+        before_range = scroll.verticalScrollBar().maximum()
+        assert before_range > 0, (
+            "이 화면 크기에서는 범위 페이지가 스크롤돼야 테스트가 의미 있습니다"
+        )
+
+        dialog.server_copy_warning.show()
+        _pump(styled_app)
+
+        grown = page.minimumSizeHint().height() - before_min
+        assert grown > 0
+        assert page.height() >= page.minimumSizeHint().height()
+        assert scroll.verticalScrollBar().maximum() == before_range + grown
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+@pytest.mark.parametrize("show_insecure_row", [False, True], ids=["default", "ssl-require"])
+@pytest.mark.parametrize("available", SMALL_SCREENS)
+def test_connection_dialog_keeps_save_and_cancel_inside_the_screen(
+    styled_app, monkeypatch, available, show_insecure_row
+):
+    """연결 설정 창도 화면보다 커지면 저장/취소를 누를 수 없다."""
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    from src.ui.dialogs.connection_dialog import ConnectionDialog
+
+    _use_screen(monkeypatch, available)
+    dialog = ConnectionDialog(None)
+    try:
+        dialog.show()
+        if show_insecure_row:
+            # SSL 'require'를 고르면 위험 승인 줄이 하나 더 나타난다.
+            for widgets in dialog.endpoint_widgets.values():
+                if "ssl_allow_insecure" in widgets:
+                    widgets["ssl_allow_insecure"].setVisible(True)
+        _pump(styled_app)
+
+        limit = available - window_sizing.FRAME_ALLOWANCE
+        assert dialog.height() <= limit.height()
+        assert dialog.width() <= limit.width()
+        for button in dialog.findChild(QDialogButtonBox).buttons():
+            assert _is_fully_visible(button)
+            assert _bottom_in_dialog(dialog, button) <= dialog.height()
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+def test_connection_dialog_needs_no_scrolling_on_a_large_screen(styled_app, monkeypatch):
+    """화면에 여유가 있으면 스크롤 없이 다 보여야 한다(몇 픽셀짜리 스크롤 막대가 생기면 안 된다)."""
+    from src.ui.dialogs.connection_dialog import ConnectionDialog
+
+    _use_screen(monkeypatch, SCREEN_1440P)
+    dialog = ConnectionDialog(None)
+    try:
+        dialog.show()
+        _pump(styled_app)
+
+        for index in range(dialog.tab_widget.count()):
+            dialog.tab_widget.setCurrentIndex(index)
+            _pump(styled_app)
+            page = dialog.tab_widget.currentWidget()
+            assert page.verticalScrollBar().maximum() == 0
+            assert page.horizontalScrollBar().maximum() == 0
+    finally:
+        dialog.close()
+        dialog.deleteLater()

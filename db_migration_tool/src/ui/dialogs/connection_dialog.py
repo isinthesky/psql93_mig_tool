@@ -47,7 +47,7 @@ from src.models.profile import (
 )
 from src.models.saved_connection import SavedConnectionManager
 from src.ui.widgets import StatusLamp
-from src.ui.widgets.window_sizing import resize_within_screen
+from src.ui.widgets.window_sizing import ScrollablePage, resize_within_screen
 from src.utils.validators import ConnectionValidator, VersionValidator
 
 from .connection_mapper import (
@@ -83,7 +83,6 @@ class ConnectionDialog(QDialog):
     def setup_ui(self):
         self.setWindowTitle("연결 편집" if self.is_edit_mode else "새 연결")
         self.setModal(True)
-        resize_within_screen(self, 660, 540)
 
         layout = QVBoxLayout(self)
 
@@ -98,8 +97,10 @@ class ConnectionDialog(QDialog):
         self.tab_widget = QTabWidget()
         self.source_tab = self.create_endpoint_tab("source", "소스")
         self.target_tab = self.create_endpoint_tab("target", "대상")
-        self.tab_widget.addTab(self.source_tab, "소스")
-        self.tab_widget.addTab(self.target_tab, "대상")
+        # 탭 내용은 스크롤 가능하게, 저장/취소는 스크롤 밖에 둔다. 탭 내용의 최소 높이가
+        # 1080p 150%의 가용 높이를 넘어 저장 버튼이 화면 밖으로 밀렸다.
+        self.tab_widget.addTab(ScrollablePage(self.source_tab), "소스")
+        self.tab_widget.addTab(ScrollablePage(self.target_tab), "대상")
         layout.addWidget(self.tab_widget)
 
         # 저장/취소만 남긴다. 연결 테스트는 테스트하는 탭 안으로 옮겼다.
@@ -117,6 +118,8 @@ class ConnectionDialog(QDialog):
         button_box.button(QDialogButtonBox.StandardButton.Cancel).setText("취소")
 
         layout.addWidget(button_box)
+
+        resize_within_screen(self, 660, 540, fit_content=True)
 
     def create_endpoint_tab(self, key: str, title: str) -> QWidget:
         widget = QWidget()
