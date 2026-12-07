@@ -167,26 +167,37 @@ class TestLogViewerPollingBounds:
         finally:
             session.close()
 
+    @staticmethod
+    def _assert_watermark_between(log_viewer, before: int, after: int) -> None:
+        """기준점은 조회 시점의 최대 id다. 조회 앞뒤로 잰 최대 id 사이에 있어야 한다.
+
+        로그는 백그라운드 스레드가 큐에서 꺼내 DB에 쓴다(logger_mixins._db_writer). 앞선 테스트가
+        남긴 로그가 조회와 비교 사이에 커밋되면 '조회 뒤에 잰 최대 id'와 같다고 단정할 수 없다
+        (간헐 실패의 원인). 쓰는 스레드가 없으면 before == after라 기존과 같은 검사다.
+        """
+        assert before <= log_viewer._last_log_id <= after
+
     def test_watermark_is_the_true_max_not_the_displayed_max(self, log_viewer):
         """기준점을 '표시된 것 중 최대 id'로 잡으면,
 
         표시 상한에 걸려 잘린 예전 로그가 나중에 폴링으로 딸려와 새 로그인 것처럼
         맨 아래 붙는다. 조회 시점에 존재하던 최대 id여야 한다.
         """
+        before = self._db_max_id(log_viewer, *log_viewer._current_filters())
         log_viewer.apply_filters()
+        after = self._db_max_id(log_viewer, *log_viewer._current_filters())
 
-        expected = self._db_max_id(log_viewer, *log_viewer._current_filters())
-        assert log_viewer._last_log_id == expected
+        self._assert_watermark_between(log_viewer, before, after)
 
     def test_watermark_follows_the_active_filter(self, log_viewer):
         from src.database.local_db import LogEntry
 
+        conditions = (LogEntry.level == "ERROR", *log_viewer._current_filters())
+        before = self._db_max_id(log_viewer, *conditions)
         log_viewer.level_filter.setCurrentText("ERROR")
+        after = self._db_max_id(log_viewer, *conditions)
 
-        expected = self._db_max_id(
-            log_viewer, LogEntry.level == "ERROR", *log_viewer._current_filters()
-        )
-        assert log_viewer._last_log_id == expected
+        self._assert_watermark_between(log_viewer, before, after)
 
     def test_watermark_comes_from_the_display_query_itself(self, log_viewer, monkeypatch):
         """기준점을 별도 MAX(id) 쿼리로 구하면 두 쿼리 사이에 커밋된 로그가
