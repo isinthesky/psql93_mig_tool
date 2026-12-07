@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import html
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import cast
 
@@ -45,6 +44,7 @@ from src.core.table_types import TABLE_TYPE_CONFIG, TableType
 from src.models.history import CheckpointManager, HistoryManager, MigrationHistoryItem
 from src.models.profile import ENDPOINT_KIND_POSTGRES, ConnectionProfile
 from src.ui.dialogs.archive_security_prompt import prompt_archive_security
+from src.ui.dialogs.partition_list import PartitionListMixin, PartitionSummary
 from src.ui.dialogs.resume_guard import resolve_resume
 from src.ui.dialogs.scan_host import (
     PARTITION_DISPLAY_LIMIT,
@@ -59,23 +59,13 @@ from src.ui.widgets.window_sizing import ScrollablePage, resize_within_screen
 from src.utils.enhanced_logger import log_emitter
 
 
-@dataclass
-class PartitionSummary:
-    table_name: str
-    row_count: int
-    table_type: TableType
-    # 내보내기(DB→파일)의 소스는 PostgreSQL이라 행 수가 추정치다.
-    # 가져오기(파일→DB)의 소스는 매니페스트라 내보낼 때 실제로 센 값이다.
-    row_count_estimated: bool = False
-
-
 def to_qdate(py_date):
     from PySide6.QtCore import QDate
 
     return QDate(py_date.year, py_date.month, py_date.day)
 
 
-class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
+class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
     # 실행 중인지 여부가 바뀔 때마다 발행한다. 메인 창이 트레이에 전달해
     # 실행 중 아이콘과 종료 확인이 실제로 동작하게 한다. 다이얼로그가
     # 트레이를 직접 알면 창을 띄우는 쪽마다 배선을 다시 해야 한다.
@@ -559,9 +549,7 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         self.partition_list.setObjectName("partitionList")
         self.partition_list.setUniformItemSizes(True)
         self.partition_list.setToolTip("처리할 파티션을 선택하거나 해제합니다.")
-        self.partition_list.itemChanged.connect(
-            lambda _item: (self._update_counts(), self._update_nav_state())
-        )
+        self.partition_list.itemChanged.connect(self._on_partition_item_changed)
         layout.addWidget(self.partition_list)
         info = QHBoxLayout()
         self.partition_count_label = QLabel("총 0개")
@@ -930,21 +918,14 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
 
         self._update_nav_state()
 
-    def _render_partition_list(self):
-        self.partition_list.clear()
-        # addItem마다 itemChanged가 튀면 항목 수의 제곱만큼 갱신이 돈다.
-        self.partition_list.blockSignals(True)
-        try:
-            self._fill_partition_items(QColor(TEXT_MUTED))
-        finally:
-            self.partition_list.blockSignals(False)
+    def _is_completed_like(self, table_name: str) -> bool:
+        # 아카이브 마법사는 '대상에 이미 데이터가 있는가'만 본다(이전 작업의 완료 기록은 보지 않는다).
+        return bool(self._target_has_data.get(table_name))
 
-        self._apply_partition_filter(self.partition_filter.text())
-
-    def _fill_partition_items(self, muted: QColor):
+    def _fill_partition_items(self, muted: QColor) -> None:
         for summary in self.discovered_partitions[:PARTITION_DISPLAY_LIMIT]:
             cfg = TABLE_TYPE_CONFIG[summary.table_type]
-            completed_like = bool(self._target_has_data.get(summary.table_name))
+            completed_like = self._is_completed_like(summary.table_name)
             # 상태는 색이 아니라 맨 앞의 모양으로 먼저 읽힌다.
             marker = "✓" if completed_like else "●"
             rows_text = format_row_count(summary.row_count, summary.row_count_estimated)
@@ -971,89 +952,6 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
             overflow.setForeground(QColor(TEXT_DANGER))
             overflow.setFlags(Qt.ItemFlag.NoItemFlags)
             self.partition_list.addItem(overflow)
-
-    def _apply_partition_filter(self, text: str):
-        """이름으로 목록을 거른다. 선택 상태는 건드리지 않는다."""
-        needle = (text or "").strip().lower()
-        for idx in range(self.partition_list.count()):
-            item = self.partition_list.item(idx)
-            name = item.data(Qt.ItemDataRole.UserRole)
-            if not name:
-                continue
-            item.setHidden(bool(needle) and needle not in str(name).lower())
-        self._update_counts()
-
-    def _visible_partition_items(self):
-        for idx in range(self.partition_list.count()):
-            item = self.partition_list.item(idx)
-            if item.data(Qt.ItemDataRole.UserRole) and not item.isHidden():
-                yield item
-
-    def _bulk_check(self, checked: bool):
-        # 거른 상태에서는 '보이는 것'에만 적용한다(안 보이는 걸 몰래 바꾸지 않는다).
-        for item in self._visible_partition_items():
-            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
-        self._update_counts()
-        self._update_nav_state()
-
-    def _select_excluding_completed(self):
-        for item in self._visible_partition_items():
-            name = item.data(Qt.ItemDataRole.UserRole)
-            item.setCheckState(
-                Qt.CheckState.Unchecked
-                if self._target_has_data.get(name)
-                else Qt.CheckState.Checked
-            )
-        self._update_counts()
-        self._update_nav_state()
-
-    def get_selected_partition_names(self) -> list[str]:
-        selected = []
-        for idx in range(self.partition_list.count()):
-            item = self.partition_list.item(idx)
-            name = item.data(Qt.ItemDataRole.UserRole)
-            if name and item.checkState() == Qt.CheckState.Checked:
-                selected.append(str(name))
-        return selected
-
-    def _update_counts(self):
-        total = len(self.discovered_partitions)
-        visible = 0
-        selected_names: set[str] = set()
-        hidden_selected = 0
-
-        for idx in range(self.partition_list.count()):
-            item = self.partition_list.item(idx)
-            name = item.data(Qt.ItemDataRole.UserRole)
-            if not name:
-                continue
-            hidden = item.isHidden()
-            if not hidden:
-                visible += 1
-            if item.checkState() == Qt.CheckState.Checked:
-                selected_names.add(str(name))
-                if hidden:
-                    hidden_selected += 1
-
-        selected_rows, rows_estimated = self._row_total(selected_names)
-
-        if visible != min(total, PARTITION_DISPLAY_LIMIT):
-            self.partition_count_label.setText(f"표시 {visible}개 / 총 {total}개")
-        else:
-            self.partition_count_label.setText(f"총 {total}개")
-
-        # 걸러서 안 보이는 항목도 체크되어 있으면 실행 대상이다. 숨기지 않고 말한다.
-        selected_text = f"선택 {len(selected_names)}개"
-        if hidden_selected:
-            selected_text += f" (필터 밖 {hidden_selected}개 포함)"
-        self.partition_selected_label.setText(selected_text)
-        self.partition_selected_label.setToolTip(
-            "필터는 보기만 거릅니다. 체크된 항목은 걸러져 보이지 않아도 실행 대상입니다."
-            if hidden_selected
-            else ""
-        )
-        # 총합보다 '지금 실행하면 옮겨질 양'이 결정에 필요한 숫자다.
-        self.partition_rows_label.setText(f"선택 {format_row_count(selected_rows, rows_estimated)}")
 
     def check_target_completed(self):
         names = [part.table_name for part in self.discovered_partitions]
@@ -1281,17 +1179,6 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         재개 모드의 실행 대상은 미완료 체크포인트라 목록과 무관하므로 통과시킨다.
         """
         return self.resume_mode or self._selection_verified
-
-    def _row_total(self, names) -> tuple[int, bool]:
-        """선택분의 행 수 합계와, 그 합계가 추정치를 포함하는지 돌려준다.
-
-        하나라도 추정치가 섞이면 합계도 추정치다. 정확한 값처럼 보이면
-        사용자가 그 숫자로 용량이나 시간을 계산한다.
-        """
-        wanted = set(names)
-        picked = [part for part in self.discovered_partitions if part.table_name in wanted]
-        total = sum(part.row_count for part in picked)
-        return total, any(part.row_count_estimated for part in picked)
 
     def _refresh_summary(self):
         # 재개는 고정된 미완료 목록만 실행한다. 요약도 같은 목록을 보여 준다.

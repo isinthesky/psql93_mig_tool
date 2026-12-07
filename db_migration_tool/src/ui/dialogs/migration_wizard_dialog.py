@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import html
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import cast
 
@@ -55,6 +54,7 @@ from src.core.scan_workers import (
 from src.core.table_types import TABLE_TYPE_CONFIG, TableType
 from src.models.history import CheckpointManager, HistoryManager, MigrationHistoryItem
 from src.models.profile import ConnectionProfile
+from src.ui.dialogs.partition_list import PartitionListMixin, PartitionSummary
 from src.ui.dialogs.resume_guard import resolve_resume
 from src.ui.dialogs.scan_host import (
     PARTITION_DISPLAY_LIMIT,
@@ -73,17 +73,7 @@ def to_qdate(d: date) -> QDate:
     return QDate(d.year, d.month, d.day)
 
 
-@dataclass
-class PartitionSummary:
-    table_name: str
-    row_count: int
-    table_type: TableType
-    # PostgreSQL 소스의 행 수는 플래너 통계에서 온 추정치다.
-    # 아카이브 소스는 내보낼 때 실제로 센 값이라 정확하다.
-    row_count_estimated: bool = False
-
-
-class MigrationWizardDialog(ScanHostMixin, QDialog):
+class MigrationWizardDialog(PartitionListMixin, ScanHostMixin, QDialog):
     """COPY 중심 단계형 마이그레이션 마법사"""
 
     # 실행 중인지 여부가 바뀔 때마다 발행한다. 메인 창이 트레이에 전달해
@@ -1250,21 +1240,7 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
             self._target_has_data.get(table_name)
         )
 
-    def _render_partition_list(self):
-        self.partition_list.clear()
-        muted = QColor(TEXT_MUTED)
-
-        # addItem마다 itemChanged가 튀면 항목 수의 제곱만큼 갱신이 돈다.
-        # 수천 개를 그릴 때 창이 멈추는 원인이므로 그리는 동안은 막아둔다.
-        self.partition_list.blockSignals(True)
-        try:
-            self._fill_partition_items(muted)
-        finally:
-            self.partition_list.blockSignals(False)
-
-        self._apply_partition_filter(self.partition_filter.text())
-
-    def _fill_partition_items(self, muted: QColor):
+    def _fill_partition_items(self, muted: QColor) -> None:
         for s in self.discovered_partitions[:PARTITION_DISPLAY_LIMIT]:
             cfg = TABLE_TYPE_CONFIG.get(s.table_type)
             type_name = cfg.display_name if cfg else s.table_type
@@ -1305,89 +1281,6 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
             overflow.setForeground(QColor(TEXT_DANGER))
             overflow.setFlags(Qt.ItemFlag.NoItemFlags)
             self.partition_list.addItem(overflow)
-
-    def _apply_partition_filter(self, text: str):
-        """이름으로 목록을 거른다. 선택 상태는 건드리지 않는다."""
-        needle = (text or "").strip().lower()
-        for i in range(self.partition_list.count()):
-            item = self.partition_list.item(i)
-            name = item.data(Qt.ItemDataRole.UserRole)
-            if not name:
-                continue
-            item.setHidden(bool(needle) and needle not in str(name).lower())
-        self._update_counts()
-
-    def _visible_partition_items(self):
-        for i in range(self.partition_list.count()):
-            item = self.partition_list.item(i)
-            if item.data(Qt.ItemDataRole.UserRole) and not item.isHidden():
-                yield item
-
-    def _bulk_check(self, checked: bool):
-        # 거른 상태에서는 '보이는 것'에만 적용한다(안 보이는 걸 몰래 바꾸지 않는다).
-        for item in self._visible_partition_items():
-            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
-        self._update_counts()
-        self._update_nav_state()
-
-    def _select_excluding_completed(self):
-        for item in self._visible_partition_items():
-            name = item.data(Qt.ItemDataRole.UserRole)
-            item.setCheckState(
-                Qt.CheckState.Unchecked if self._is_completed_like(name) else Qt.CheckState.Checked
-            )
-        self._update_counts()
-        self._update_nav_state()
-
-    def get_selected_partition_names(self) -> list[str]:
-        selected: list[str] = []
-        for i in range(self.partition_list.count()):
-            item = self.partition_list.item(i)
-            name = item.data(Qt.ItemDataRole.UserRole)
-            if not name:
-                continue
-            if item.checkState() == Qt.CheckState.Checked:
-                selected.append(str(name))
-        return selected
-
-    def _update_counts(self):
-        total = len(self.discovered_partitions)
-        visible = 0
-        selected_names: set[str] = set()
-        hidden_selected = 0
-
-        for i in range(self.partition_list.count()):
-            item = self.partition_list.item(i)
-            name = item.data(Qt.ItemDataRole.UserRole)
-            if not name:
-                continue
-            hidden = item.isHidden()
-            if not hidden:
-                visible += 1
-            if item.checkState() == Qt.CheckState.Checked:
-                selected_names.add(str(name))
-                if hidden:
-                    hidden_selected += 1
-
-        selected_rows, rows_estimated = self._row_total(selected_names)
-
-        if visible != min(total, PARTITION_DISPLAY_LIMIT):
-            self.partition_count_label.setText(f"표시 {visible}개 / 총 {total}개")
-        else:
-            self.partition_count_label.setText(f"총 {total}개")
-
-        # 걸러서 안 보이는 항목도 체크되어 있으면 실행 대상이다. 숨기지 않고 말한다.
-        selected_text = f"선택 {len(selected_names)}개"
-        if hidden_selected:
-            selected_text += f" (필터 밖 {hidden_selected}개 포함)"
-        self.partition_selected_label.setText(selected_text)
-        self.partition_selected_label.setToolTip(
-            "필터는 보기만 거릅니다. 체크된 항목은 걸러져 보이지 않아도 실행 대상입니다."
-            if hidden_selected
-            else ""
-        )
-        # 총합보다 '지금 실행하면 옮겨질 양'이 결정에 필요한 숫자다.
-        self.partition_rows_label.setText(f"선택 {format_row_count(selected_rows, rows_estimated)}")
 
     def check_target_completed(self):
         if not self.discovered_partitions:
@@ -1458,17 +1351,6 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
     # ============================
     # Step 3: run
     # ============================
-
-    def _row_total(self, names) -> tuple[int, bool]:
-        """선택분의 행 수 합계와, 그 합계가 추정치를 포함하는지 돌려준다.
-
-        하나라도 추정치가 섞이면 합계도 추정치다. 정확한 값처럼 보이면
-        사용자가 그 숫자로 용량이나 시간을 계산한다.
-        """
-        wanted = set(names)
-        picked = [s for s in self.discovered_partitions if s.table_name in wanted]
-        total = sum(s.row_count for s in picked)
-        return total, any(s.row_count_estimated for s in picked)
 
     def _refresh_summary(self):
         error_text = "중단" if self.error_strategy == "stop" else "건너뛰기"
@@ -1967,9 +1849,7 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
         self.pages.currentChanged.connect(lambda _i: self._update_nav_state())
 
         # 파티션 체크 변경 시 카운트/네비 갱신
-        self.partition_list.itemChanged.connect(
-            lambda _item: (self._update_counts(), self._update_nav_state())
-        )
+        self.partition_list.itemChanged.connect(self._on_partition_item_changed)
 
         self.pages.setCurrentIndex(0)
         self._guard_last_table_type()
