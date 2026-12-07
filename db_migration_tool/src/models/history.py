@@ -576,11 +576,6 @@ class MigrationHistoryItem:
         # 채택 때 보충한 파티션(원본에 없을 수 있는 이름). 채택하지 않았거나 기록이 없으면 [].
         self.legacy_supplemented = list(legacy_supplemented or [])
 
-    @property
-    def is_legacy(self) -> bool:
-        """계획·지문이 없는 구버전 이력인가."""
-        return self.plan_version is None
-
     @classmethod
     def from_db_model(cls, db_history: MigrationHistory) -> MigrationHistoryItem:
         """DB 모델에서 생성"""

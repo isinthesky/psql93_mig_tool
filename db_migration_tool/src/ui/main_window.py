@@ -2,7 +2,7 @@
 메인 윈도우 UI
 """
 
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (
     QGroupBox,
@@ -30,10 +30,6 @@ from src.ui.widgets.window_sizing import resize_within_screen
 
 class MainWindow(QMainWindow):
     """메인 윈도우 클래스 (MVVM 패턴 적용)"""
-
-    # 시그널 정의
-    profile_selected = Signal(int)  # 프로필 ID
-    migration_requested = Signal(int)  # 프로필 ID
 
     def __init__(self):
         super().__init__()

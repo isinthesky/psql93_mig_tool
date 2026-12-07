@@ -120,7 +120,6 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
 
         # 실행 상태
         self.worker: CopyMigrationWorker | None = None
-        self.connection_checker: CopyMigrationWorker | None = None
         self._init_scan_host()
 
         self.history_id: int | None = None
@@ -875,7 +874,6 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
         checker.finished.connect(self._on_connection_check_finished)
 
         checker.check_connections_only = True
-        self.connection_checker = checker
         # 조회 워커로 등록해야 창을 닫을 때 함께 정리된다. 등록하지 않으면
         # 실행 중인 QThread의 참조가 다이얼로그와 함께 사라져 프로세스가 죽는다.
         self._scan_workers["conn"] = checker

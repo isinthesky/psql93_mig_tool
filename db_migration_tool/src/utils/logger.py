@@ -25,7 +25,7 @@ class MigrationLogger:
             return
 
         # 로그 디렉토리 확보 (AppPaths가 자동 생성)
-        self.log_dir = AppPaths.get_logs_dir()
+        AppPaths.get_logs_dir()
 
         # 로거 설정 (LoggerConfig 활용)
         self.logger = LoggerConfig.setup_logger(

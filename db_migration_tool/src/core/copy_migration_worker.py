@@ -607,7 +607,7 @@ class CopyMigrationWorker(BaseMigrationWorker):
         )
 
         # 버전 호환성 검증
-        is_compatible, warnings = VersionValidator.validate_version_compatibility(
+        _, warnings = VersionValidator.validate_version_compatibility(
             self.source_version, self.target_version
         )
         for warning in warnings:

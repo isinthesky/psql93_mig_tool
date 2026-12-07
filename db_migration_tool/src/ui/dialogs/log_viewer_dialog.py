@@ -35,8 +35,6 @@ class LogViewerDialog(QDialog):
         super().__init__(parent)
         self.db = get_db()
         self.auto_scroll = True
-        self.current_session_filter = None
-        self.current_level_filter = None
         # 이미 가져온 로그를 id 집합으로 들고 NOT IN 하면, 집합이 무한히 커져
         # 1초마다 수만 개의 바인드 파라미터를 넘기게 되고 결국 SQLite 파라미터
         # 한도(32,766)를 넘겨 폴링이 죽는다. 마지막으로 본 id 하나만 기억한다.

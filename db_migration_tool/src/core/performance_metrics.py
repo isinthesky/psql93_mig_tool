@@ -12,7 +12,6 @@ class PerformanceMetrics:
 
     def __init__(self):
         self.start_time = time.time()
-        self.last_update_time = self.start_time
 
         # 누적 통계
         self.total_rows = 0
@@ -24,7 +23,6 @@ class PerformanceMetrics:
         self.current_partition: str | None = None
         self.current_partition_rows = 0
         self.current_partition_total_rows = 0
-        self.current_partition_start_time: float | None = None
 
         # 순간 속도 계산을 위한 윈도우
         self.window_size = 5  # 5초 윈도우
@@ -36,7 +34,6 @@ class PerformanceMetrics:
         self.current_partition = partition_name
         self.current_partition_rows = 0
         self.current_partition_total_rows = total_rows
-        self.current_partition_start_time = time.time()
 
     def update(self, rows: int, bytes_transferred: int) -> None:
         """진행 상황 업데이트"""
@@ -55,8 +52,6 @@ class PerformanceMetrics:
         cutoff_time = current_time - self.window_size
         self.row_history = [(t, r) for t, r in self.row_history if t > cutoff_time]
         self.byte_history = [(t, b) for t, b in self.byte_history if t > cutoff_time]
-
-        self.last_update_time = current_time
 
     def complete_partition(self) -> None:
         """현재 파티션 완료"""

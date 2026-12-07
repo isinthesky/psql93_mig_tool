@@ -22,7 +22,6 @@ class LoggerConfig:
     """
 
     DEFAULT_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-    DEFAULT_LEVEL = logging.DEBUG
 
     @staticmethod
     def create_file_handler(

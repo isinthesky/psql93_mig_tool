@@ -85,10 +85,6 @@ class WorkerRegistry:
         self._workers: weakref.WeakSet[QThread] = weakref.WeakSet()
         self._shutdown_reason: str | None = None
 
-    @property
-    def shutting_down(self) -> bool:
-        return self._shutdown_reason is not None
-
     def register(self, worker: QThread) -> None:
         with self._lock:
             self._workers.add(worker)

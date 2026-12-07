@@ -119,8 +119,7 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         self.run_state = "idle"
 
         # ── 조회(scan) 작업 상태 ────────────────────────────────────────
-        # 탐색/확인을 워커 스레드로 옮기기 위한 공통 골격. 아직 워커는 없고,
-        # 지금은 동기 경로가 이 상태를 갱신한다.
+        # 탐색/확인은 워커 스레드에서 돌고, 그 수명과 세대는 ScanHostMixin이 관리한다.
         #
         # _scan_gen: 요청 세대. 조건이 바뀌면 올라가고, 늦게 도착한 결과는
         #   자기 세대가 아니면 버린다.
