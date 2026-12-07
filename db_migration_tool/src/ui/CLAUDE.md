@@ -18,7 +18,8 @@
 - `dialogs/history_dialog.py`: 작업 이력을 조회합니다(modeless 싱글톤).
 - `dialogs/log_viewer_dialog.py`: 실시간 로그와 이력을 확인하는 창을 제공합니다.
 - `dialogs/scan_host.py`: 두 마법사가 공유하는 조회(scan) 골격 — `ScanHostMixin`(세대·수명·재진입),
-  `format_row_count()`(추정치 표기), `PARTITION_DISPLAY_LIMIT`, `build_log_retention_hint()`.
+  `format_row_count()`(추정치 표기), `PARTITION_DISPLAY_LIMIT`, `build_log_retention_hint()`,
+  `build_table_type_group()`('마이그레이션 항목' 박스).
 - `widgets/instruments.py`: 두 마법사가 공유하는 계기 위젯 — `StatusLamp`(상태 램프), `StepRail`(단계 표시), `MetricReadout`(속도/ETA 등 수치).
 
 ## 조회(scan) 규칙
@@ -48,6 +49,12 @@ PostgreSQL 소스의 행 수는 플래너 통계 기반 **추정치**입니다. 
 - 램프 상태는 `idle`(대기) / `busy`(확인 중·일시정지) / `ok`(정상·실행 중·완료) / `error`(오류·중단) 4가지뿐입니다.
 - 한 화면에서 채워진(강조) 버튼은 하나만 둡니다. 나머지는 기본 또는 `variant="chip"`을 씁니다.
 - 실행 페이지의 버튼 활성화는 각 핸들러가 아니라 `_set_run_state()` 한 곳에서만 정합니다.
+
+## 범위 페이지 묶음 규칙
+- 범위 페이지의 박스는 **같은 층에 나란히** 둡니다(항목 → 실행 옵션 → 날짜 범위 → 탐색 → 목록). 박스 안에 박스를 넣지 않습니다.
+- 무엇을 옮길지 고르는 항목 체크박스는 `build_table_type_group()`의 '마이그레이션 항목' 박스에만 둡니다.
+  에러 처리·배치 크기 같은 실행 옵션과 한 박스에 두면 서로 다른 선택으로 보이지 않아 놓칩니다.
+- 확인: `tests/ui/dialogs/test_scope_page_grouping.py`.
 
 ## 창 크기 규칙
 - 대화상자는 `resize()` 대신 `widgets/window_sizing.py`의 `resize_within_screen()`을 씁니다.

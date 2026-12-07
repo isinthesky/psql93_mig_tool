@@ -11,7 +11,6 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QCheckBox,
     QDateEdit,
     QDialog,
     QFrame,
@@ -42,7 +41,7 @@ from src.core.scan_workers import (
     PartitionScanWorker,
     TargetCompletedScanWorker,
 )
-from src.core.table_types import TABLE_TYPE_CONFIG, TableType, get_all_table_types
+from src.core.table_types import TABLE_TYPE_CONFIG, TableType
 from src.models.history import CheckpointManager, HistoryManager, MigrationHistoryItem
 from src.models.profile import ENDPOINT_KIND_POSTGRES, ConnectionProfile
 from src.ui.dialogs.archive_security_prompt import prompt_archive_security
@@ -51,6 +50,7 @@ from src.ui.dialogs.scan_host import (
     PARTITION_DISPLAY_LIMIT,
     ScanHostMixin,
     build_log_retention_hint,
+    build_table_type_group,
     format_row_count,
 )
 from src.ui.theme import LOG_MAX_BLOCKS, TEXT_DANGER, TEXT_MUTED, log_color
@@ -260,7 +260,7 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
     def _build_page_scope(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(self._create_scope_group())
+        layout.addWidget(self._create_scope_section())
         layout.addWidget(self._create_partition_group(), 1)
         return page
 
@@ -416,26 +416,23 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         layout.addStretch(1)
         return rail
 
-    def _create_scope_group(self) -> QGroupBox:
-        group = QGroupBox("2/3 범위 선택")
-        layout = QVBoxLayout(group)
+    def _create_scope_section(self) -> QWidget:
+        """범위 선택 박스들(항목 · 실행 옵션 · 날짜 · 탐색). 박스는 모두 같은 층에 둔다."""
+        section = QWidget()
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 0, 0, 0)
 
-        settings_group = QGroupBox("마이그레이션 설정")
-        settings_group.setToolTip("마이그레이션할 항목과 오류 처리 방식을 선택합니다.")
+        items_group, self.table_type_checkboxes = build_table_type_group(
+            self._on_table_type_changed,
+            tooltip_for=lambda table_type: (
+                f"{TABLE_TYPE_CONFIG[table_type].display_name} 파티션을 마이그레이션 대상에 포함합니다."
+            ),
+        )
+        layout.addWidget(items_group)
+
+        settings_group = QGroupBox("실행 옵션")
+        settings_group.setToolTip("오류 처리 방식을 선택합니다.")
         sg = QVBoxLayout(settings_group)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("마이그레이션 항목:"))
-        self.table_type_checkboxes = {}
-        for table_type in get_all_table_types():
-            config = TABLE_TYPE_CONFIG[table_type]
-            checkbox = QCheckBox(f"{config.display_name} ({table_type.value})")
-            checkbox.setToolTip(f"{config.display_name} 파티션을 마이그레이션 대상에 포함합니다.")
-            checkbox.setChecked(table_type == TableType.POINT_HISTORY)
-            checkbox.stateChanged.connect(self._on_table_type_changed)
-            self.table_type_checkboxes[table_type] = checkbox
-            row.addWidget(checkbox)
-        row.addStretch(1)
-        sg.addLayout(row)
 
         opts = QHBoxLayout()
         opts.addWidget(QLabel("에러 처리:"))
@@ -551,7 +548,7 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         row_select.addWidget(self.partition_filter, 1)
         ag.addLayout(row_select)
         layout.addWidget(action_group)
-        return group
+        return section
 
     def _create_partition_group(self) -> QGroupBox:
         group = QGroupBox("발견된 파티션")

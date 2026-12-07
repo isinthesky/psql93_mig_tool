@@ -51,6 +51,40 @@ def park_orphan_worker(worker: QThread) -> None:
     worker.finished.connect(lambda: _ORPHANED_SCAN_WORKERS.discard(worker))
 
 
+def build_table_type_group(on_changed, tooltip_for=None):
+    """'마이그레이션 항목' 박스와 항목별 체크박스를 만든다.
+
+    무엇을 옮길지 고르는 선택은 자기 박스를 가진다. 에러 처리·배치 크기 같은 실행 옵션과
+    한 박스에 같은 모양의 줄로 두면 서로 다른 선택이라는 것이 보이지 않아 놓친다
+    (2026-12-07 현장 요청). 두 마법사가 같은 박스를 쓰도록 여기서 만든다.
+
+    Args:
+        on_changed: 체크 상태가 바뀔 때 부를 슬롯 (초기 체크에는 불리지 않는다)
+        tooltip_for: 항목별 툴팁을 만드는 함수. 없으면 항목 설명을 쓴다.
+
+    Returns:
+        (QGroupBox, {TableType: QCheckBox})
+    """
+    from PySide6.QtWidgets import QCheckBox, QGroupBox, QHBoxLayout
+
+    from src.core.table_types import TABLE_TYPE_CONFIG, TableType, get_all_table_types
+
+    group = QGroupBox("마이그레이션 항목")
+    group.setToolTip("옮길 데이터 종류를 고릅니다. 여러 개를 함께 고를 수 있습니다.")
+    row = QHBoxLayout(group)
+    checkboxes = {}
+    for table_type in get_all_table_types():
+        config = TABLE_TYPE_CONFIG[table_type]
+        checkbox = QCheckBox(f"{config.display_name} ({table_type.value})")
+        checkbox.setToolTip(tooltip_for(table_type) if tooltip_for else config.description)
+        checkbox.setChecked(table_type == TableType.POINT_HISTORY)
+        checkbox.stateChanged.connect(on_changed)
+        checkboxes[table_type] = checkbox
+        row.addWidget(checkbox)
+    row.addStretch(1)
+    return group, checkboxes
+
+
 def build_log_retention_hint(max_blocks: int):
     """실행 로그 창 아래에 붙일 안내 라벨을 만든다.
 

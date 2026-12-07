@@ -81,11 +81,14 @@ def _is_fully_visible(widget) -> bool:
     return widget.visibleRegion().boundingRect() == widget.rect()
 
 
+def _current_scroll_page(dialog) -> ScrollablePage:
+    page = dialog.pages.currentWidget()
+    return page if isinstance(page, ScrollablePage) else page.findChild(ScrollablePage)
+
+
 def _scroll_range(dialog) -> int:
     """현재 페이지에서 세로로 스크롤해야 하는 픽셀 수(0이면 스크롤 없음)."""
-    page = dialog.pages.currentWidget()
-    scroll = page if isinstance(page, ScrollablePage) else page.findChild(ScrollablePage)
-    return scroll.verticalScrollBar().maximum()
+    return _current_scroll_page(dialog).verticalScrollBar().maximum()
 
 
 DIALOG_FACTORIES = [
@@ -181,27 +184,49 @@ def test_small_first_page_does_not_scroll_because_of_larger_hidden_pages(styled_
 
 
 @pytest.mark.parametrize(
-    ("factory", "size_before_scroll_pages"),
+    ("factory", "preferred"),
     [
-        # 스크롤 페이지를 넣기 전(1.2.10)에 창이 뜨던 크기. 큰 화면에서는 그대로여야 한다.
-        pytest.param(_make_wizard, (1018, 1200), id="wizard"),
-        pytest.param(_make_archive_dialog, (1018, 773), id="archive"),
+        pytest.param(_make_wizard, QSize(1000, 1200), id="wizard"),
+        pytest.param(_make_archive_dialog, QSize(980, 760), id="archive"),
     ],
 )
-def test_large_screen_opens_at_the_same_size_as_before(
-    styled_app, monkeypatch, factory, size_before_scroll_pages
+def test_large_screen_opens_at_preferred_size_without_scrolling(
+    styled_app, monkeypatch, factory, preferred
 ):
+    """화면이 넉넉하면 선호 크기로 열고, 내용이 더 크면 내용이 다 보이는 크기까지 키운다.
+
+    픽셀 값을 고정하지 않는다. 내용 크기는 글꼴·플랫폼 스타일(Windows/macOS/offscreen)마다 다르다.
+    """
     _use_screen(monkeypatch, SCREEN_1440P)
     dialog = factory()
     try:
         dialog.show()
         styled_app.processEvents()
 
-        assert dialog.size().toTuple() == size_before_scroll_pages
+        assert dialog.size() == preferred.expandedTo(dialog.sizeHint())
         for index in range(dialog.pages.count()):
             dialog.pages.setCurrentIndex(index)
             styled_app.processEvents()
             assert _scroll_range(dialog) == 0
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+@pytest.mark.parametrize("factory", DIALOG_FACTORIES)
+@pytest.mark.parametrize("available", SMALL_SCREENS)
+def test_pages_never_need_horizontal_scrolling(styled_app, monkeypatch, factory, available):
+    """세로 스크롤 막대가 생겨 폭이 줄어도 가로로는 넘치지 않는다."""
+    _use_screen(monkeypatch, available)
+    dialog = factory()
+    try:
+        dialog.show()
+        for index in range(dialog.pages.count()):
+            dialog.pages.setCurrentIndex(index)
+            styled_app.processEvents()
+            assert _current_scroll_page(dialog).horizontalScrollBar().maximum() == 0, (
+                f"{index + 1}단계에 가로 스크롤이 생겼습니다"
+            )
     finally:
         dialog.close()
         dialog.deleteLater()

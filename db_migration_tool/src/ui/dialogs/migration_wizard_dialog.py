@@ -52,7 +52,7 @@ from src.core.scan_workers import (
     RowCountVerifyWorker,
     TargetCompletedScanWorker,
 )
-from src.core.table_types import TABLE_TYPE_CONFIG, TableType, get_all_table_types
+from src.core.table_types import TABLE_TYPE_CONFIG, TableType
 from src.models.history import CheckpointManager, HistoryManager, MigrationHistoryItem
 from src.models.profile import ConnectionProfile
 from src.ui.dialogs.resume_guard import resolve_resume
@@ -60,6 +60,7 @@ from src.ui.dialogs.scan_host import (
     PARTITION_DISPLAY_LIMIT,
     ScanHostMixin,
     build_log_retention_hint,
+    build_table_type_group,
     format_row_count,
 )
 from src.ui.theme import LOG_MAX_BLOCKS, TEXT_DANGER, TEXT_MUTED, log_color
@@ -283,7 +284,7 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
         page = QWidget()
         layout = QVBoxLayout(page)
 
-        layout.addWidget(self._create_scope_group())
+        layout.addWidget(self._create_scope_section())
         layout.addWidget(self._create_partition_group(), 1)
 
         return page
@@ -350,27 +351,20 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
     # Step 2 widgets
     # ----------------------------
 
-    def _create_scope_group(self) -> QGroupBox:
-        group = QGroupBox("2/3 범위 선택")
-        layout = QVBoxLayout(group)
+    def _create_scope_section(self) -> QWidget:
+        """범위 선택 박스들(항목 · 실행 옵션 · 날짜 · 탐색). 박스는 모두 같은 층에 둔다."""
+        section = QWidget()
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 0, 0, 0)
 
-        # ── 마이그레이션 설정 ──
-        settings_group = QGroupBox("마이그레이션 설정")
+        # ── 마이그레이션 항목 ──
+        items_group, checkboxes = build_table_type_group(self._on_table_type_changed)
+        self.table_type_checkboxes.update(checkboxes)
+        layout.addWidget(items_group)
+
+        # ── 실행 옵션 ──
+        settings_group = QGroupBox("실행 옵션")
         settings_layout = QVBoxLayout(settings_group)
-
-        row_types = QHBoxLayout()
-        row_types.addWidget(QLabel("마이그레이션 항목:"))
-        for table_type in get_all_table_types():
-            config = TABLE_TYPE_CONFIG[table_type]
-            checkbox = QCheckBox(f"{config.display_name} ({table_type.value})")
-            checkbox.setToolTip(config.description)
-            if table_type == TableType.POINT_HISTORY:
-                checkbox.setChecked(True)
-            checkbox.stateChanged.connect(self._on_table_type_changed)
-            self.table_type_checkboxes[table_type] = checkbox
-            row_types.addWidget(checkbox)
-        row_types.addStretch(1)
-        settings_layout.addLayout(row_types)
 
         row_opts = QHBoxLayout()
         row_opts.addWidget(QLabel("에러 처리:"))
@@ -520,7 +514,7 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
 
         layout.addWidget(action_group)
 
-        return group
+        return section
 
     def _create_partition_group(self) -> QGroupBox:
         group = QGroupBox("발견된 파티션(체크해서 일부만 실행 가능)")
