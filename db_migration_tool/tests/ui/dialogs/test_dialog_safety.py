@@ -10,6 +10,7 @@ import inspect
 from unittest.mock import MagicMock, patch
 
 import pytest
+from PySide6.QtCore import QCoreApplication, QEvent
 
 import src.ui.dialogs.file_archive_migration_dialog as archive_mod
 from src.ui.theme import LOG_VIEWER_MAX_BLOCKS
@@ -26,6 +27,11 @@ def log_viewer(qapp, tmp_path):
     dialog = LogViewerDialog(None)
     yield dialog
     dialog.close()
+    # 여기서 바로 파괴한다. 파이썬 GC에 맡기면 다른 테스트가 위젯을 만드는 도중에 이 창이
+    # 파괴되는데, macOS 플랫폼에서 그 순간 Qt가 죽는 일이 있었다(간헐적 세그폴트. 스택:
+    # ~QToolBar → QWidgetAction::releaseWidget → QWidget::screen → cocoa 플러그인).
+    dialog.deleteLater()
+    QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
 
 
 class TestLogViewerBlockLimit:
