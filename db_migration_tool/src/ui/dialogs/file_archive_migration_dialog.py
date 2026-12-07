@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import html
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import cast
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QTextCursor
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QButtonGroup,
     QDateEdit,
-    QDialog,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -44,28 +42,21 @@ from src.core.table_types import TABLE_TYPE_CONFIG, TableType
 from src.models.history import CheckpointManager, HistoryManager, MigrationHistoryItem
 from src.models.profile import ENDPOINT_KIND_POSTGRES, ConnectionProfile
 from src.ui.dialogs.archive_security_prompt import prompt_archive_security
-from src.ui.dialogs.partition_list import PartitionListMixin, PartitionSummary
+from src.ui.dialogs.migration_wizard_base import MigrationWizardBase, to_qdate
+from src.ui.dialogs.partition_list import PartitionSummary
 from src.ui.dialogs.resume_guard import resolve_resume
 from src.ui.dialogs.scan_host import (
     PARTITION_DISPLAY_LIMIT,
-    ScanHostMixin,
     build_log_retention_hint,
     build_table_type_group,
     format_row_count,
 )
-from src.ui.theme import LOG_MAX_BLOCKS, TEXT_DANGER, TEXT_MUTED, log_color
+from src.ui.theme import LOG_MAX_BLOCKS, TEXT_DANGER
 from src.ui.widgets import MetricReadout, StatusLamp, StepRail
 from src.ui.widgets.window_sizing import ScrollablePage, resize_within_screen
-from src.utils.enhanced_logger import log_emitter
 
 
-def to_qdate(py_date):
-    from PySide6.QtCore import QDate
-
-    return QDate(py_date.year, py_date.month, py_date.day)
-
-
-class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
+class FileArchiveMigrationDialog(MigrationWizardBase):
     # 실행 중인지 여부가 바뀔 때마다 발행한다. 메인 창이 트레이에 전달해
     # 실행 중 아이콘과 종료 확인이 실제로 동작하게 한다. 다이얼로그가
     # 트레이를 직접 알면 창을 띄우는 쪽마다 배선을 다시 해야 한다.
@@ -81,6 +72,7 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
         "stopped": ("busy", "중단됨"),
         "failed": ("error", "오류"),
     }
+    CLOSE_BLOCKED_TEXT = "작업 진행 중에는 닫을 수 없습니다.\n먼저 '작업 취소'로 작업을 멈추세요."
 
     def __init__(self, parent, profile: ConnectionProfile, restricted: bool = False):
         super().__init__(parent)
@@ -145,6 +137,9 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
 
     def _target_label(self) -> str:
         return "대상 DB" if self.profile.target_kind == ENDPOINT_KIND_POSTGRES else "대상 Archive"
+
+    def _table_type_tooltip(self, table_type: TableType) -> str:
+        return f"{TABLE_TYPE_CONFIG[table_type].display_name} 파티션을 대상에 포함합니다."
 
     def _build_ui(self):
         root = QVBoxLayout(self)
@@ -244,13 +239,6 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
         tip.setWordWrap(True)
         layout.addWidget(tip)
         layout.addStretch(1)
-        return page
-
-    def _build_page_scope(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.addWidget(self._create_scope_section())
-        layout.addWidget(self._create_partition_group(), 1)
         return page
 
     def _build_page_run(self) -> QWidget:
@@ -388,23 +376,6 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
         self.cancel_btn.setEnabled(running)
         self._update_nav_state()
 
-    def _create_connection_status_widget(self) -> QWidget:
-        rail = QFrame()
-        rail.setObjectName("statusRail")
-        layout = QHBoxLayout(rail)
-        layout.setContentsMargins(12, 10, 12, 10)
-
-        self.source_lamp = StatusLamp(self._source_label())
-        self.target_lamp = StatusLamp(self._target_label())
-        self.source_lamp.set_state("busy", "확인 중...")
-        self.target_lamp.set_state("busy", "확인 중...")
-
-        layout.addWidget(self.source_lamp)
-        layout.addSpacing(30)
-        layout.addWidget(self.target_lamp)
-        layout.addStretch(1)
-        return rail
-
     def _create_scope_section(self) -> QWidget:
         """범위 선택 박스들(항목 · 실행 옵션 · 날짜 · 탐색). 박스는 모두 같은 층에 둔다."""
         section = QWidget()
@@ -412,10 +383,7 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
 
         items_group, self.table_type_checkboxes = build_table_type_group(
-            self._on_table_type_changed,
-            tooltip_for=lambda table_type: (
-                f"{TABLE_TYPE_CONFIG[table_type].display_name} 파티션을 마이그레이션 대상에 포함합니다."
-            ),
+            self._on_table_type_changed, tooltip_for=self._table_type_tooltip
         )
         layout.addWidget(items_group)
 
@@ -572,20 +540,6 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
         layout.addLayout(info)
         return group
 
-    def _set_preset_days(self, days: int, yesterday: bool = False):
-        today = datetime.now().date()
-        if yesterday:
-            target = today - timedelta(days=1)
-            self.start_date_edit.setDate(to_qdate(target))
-            self.end_date_edit.setDate(to_qdate(target))
-        elif days == 0:
-            self.start_date_edit.setDate(to_qdate(today))
-            self.end_date_edit.setDate(to_qdate(today))
-        else:
-            start = today - timedelta(days=days - 1)
-            self.start_date_edit.setDate(to_qdate(start))
-            self.end_date_edit.setDate(to_qdate(today))
-
     def _on_table_type_changed(self, _state: int):
         selected = [tt for tt, cb in self.table_type_checkboxes.items() if cb.isChecked()]
         if selected:
@@ -593,30 +547,6 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
         self._guard_last_table_type()
         # 항목이 바뀌면 지금 목록은 더 이상 이 조건의 결과가 아니다.
         self._bump_generation()
-
-    def _on_scan_condition_changed(self, *_args):
-        """날짜 등 탐색 조건이 바뀌면 확인 상태를 무효화한다.
-
-        이름 필터(`partition_filter`)는 여기 연결하지 않는다. 보기만 거르고
-        선택 상태는 건드리지 않으므로, 필터를 칠 때마다 재탐색을 강요하게 된다.
-        """
-        self._bump_generation()
-
-    def _guard_last_table_type(self):
-        """마지막 하나 남은 항목은 아예 끌 수 없게 한다(경고창 대신 예방)."""
-        only_one = sum(1 for cb in self.table_type_checkboxes.values() if cb.isChecked()) == 1
-        for table_type, cb in self.table_type_checkboxes.items():
-            lock = only_one and cb.isChecked()
-            # 재개 모드에서는 범위가 잠겨 있다(ScanHostMixin._lock_options_for_resume).
-            cb.setEnabled(not lock and not self.resume_mode)
-            cb.setToolTip(
-                "최소 1개 항목은 선택되어 있어야 합니다."
-                if lock
-                else f"{TABLE_TYPE_CONFIG[table_type].display_name} 파티션을 대상에 포함합니다."
-            )
-
-    def _on_error_strategy_changed(self, _checked: bool):
-        self.error_strategy = "stop" if self.stop_on_error_radio.isChecked() else "skip"
 
     def _check_incomplete_migration(self):
         if self.profile.id is None:
@@ -634,23 +564,6 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
             f"진행: {self._describe_progress(incomplete)}\n\n"
             "이어서 진행하면 미완료 파티션만 다시 실행합니다."
         )
-
-    def _describe_progress(self, history: MigrationHistoryItem) -> str:
-        """중단된 작업이 어디까지 갔는지 한 줄로 말한다.
-
-        이력에 저장된 `processed_rows`가 아니라 체크포인트 합계를 쓴다.
-        워커의 카운터는 실행 1회분만 세므로, 한 번 재개한 뒤에는 이력의
-        값이 실제보다 작다.
-        """
-        done = max(
-            self.checkpoint_manager.get_processed_rows(history.id or 0),
-            int(history.processed_rows or 0),
-        )
-        planned = int(history.total_rows or 0)
-        if planned <= 0:
-            return f"{done:,} rows 처리됨"
-        percent = min(100, int(done / planned * 100))
-        return f"{done:,} / 약 {planned:,} rows ({percent}%)"
 
     def _on_resume_clicked(self):
         if not self._incomplete_history or self._incomplete_history.id is None:
@@ -683,21 +596,9 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
             pass
         self.pages.setCurrentIndex(2)
         self._refresh_summary()
-        self._update_step_text()
+        self._update_step_ui()
         self._set_run_state("idle", f"재개 대기 · 미완료 파티션 {len(self._frozen_selection)}개")
         self.add_log(f"재개 모드: 미완료 파티션 {len(self._frozen_selection)}개", "INFO")
-
-    def _on_new_run_clicked(self):
-        # 아무것도 알려주지 않는 확인 창 대신, 그 자리에서 상태를 바꾼다.
-        self.resume_mode = False
-        self.history_id = None
-        self._frozen_selection = []
-        self._unlock_options_for_new_run()
-        self._set_run_state("idle")
-        self.incomplete_group.setVisible(False)
-        self.connection_hint.setText(
-            "새 작업으로 진행합니다. 다음 단계에서 날짜와 파티션을 선택하세요."
-        )
 
     def check_connections(self):
         """소스/대상 엔드포인트를 확인한다(워커 스레드).
@@ -856,11 +757,6 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
         worker.start()
         self._update_nav_state()
 
-    def _on_discovery_progress(self, gen: int, done: int, total: int):
-        if not self._is_current_generation(gen):
-            return
-        self.discover_status.setText(f"파티션 탐색 중... ({done}/{total})")
-
     def _on_discovery_result(self, gen: int, payload: object):
         if not self._is_current_generation(gen):
             return
@@ -903,19 +799,6 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
         self._update_counts()
         self.discover_status.setText("파티션 탐색 실패 — 다시 시도하세요")
         self.add_log(f"파티션 탐색 실패: {message}", "ERROR")
-        self._update_nav_state()
-
-    def _on_discovery_finished(self):
-        """성공·실패·취소 공통 정리."""
-        self._mark_scan_finished("discover")
-        self._sync_scan_buttons()
-
-        worker = self.sender()
-        gen = getattr(worker, "generation", self._scan_gen)
-        if self._is_current_generation(gen) and "탐색 중" in self.discover_status.text():
-            # 결과도 실패도 오지 않았다(취소).
-            self.discover_status.setText("파티션 탐색이 중단되었습니다")
-
         self._update_nav_state()
 
     def _is_completed_like(self, table_name: str) -> bool:
@@ -1032,13 +915,6 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
 
         self._update_nav_state()
 
-    def go_back(self):
-        idx = self.pages.currentIndex()
-        if idx > 0:
-            self.pages.setCurrentIndex(idx - 1)
-        self._update_step_text()
-        self._update_nav_state()
-
     def go_next(self):
         idx = self.pages.currentIndex()
         if idx == 0:
@@ -1051,7 +927,7 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
             if self.resume_mode:
                 self.pages.setCurrentIndex(2)
                 self._refresh_summary()
-                self._update_step_text()
+                self._update_step_ui()
                 self._update_nav_state()
                 return
 
@@ -1075,10 +951,10 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
             self._frozen_selection = selected
             self.pages.setCurrentIndex(2)
             self._refresh_summary()
-        self._update_step_text()
+        self._update_step_ui()
         self._update_nav_state()
 
-    def _update_step_text(self):
+    def _update_step_ui(self):
         idx = self.pages.currentIndex()
         titles = ["연결 확인", "범위/파티션 선택", "실행"]
         hints = [
@@ -1112,32 +988,6 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
             self._sync_scan_buttons()
 
         self._update_nav_state()
-
-    def _set_scan_status(self, text: str) -> None:
-        self.discover_status.setText(text)
-
-    def _on_scans_abandoned(self) -> None:
-        self.add_log("조회 작업이 멈추지 않아 분리하고 창을 닫습니다", "WARNING")
-
-    def _sync_scan_buttons(self) -> None:
-        """조회 버튼 활성화를 한 곳에서 정한다.
-
-        각 핸들러가 따로 켜고 끄면 순서에 따라 어긋난다. 실제로
-        탐색 완료 핸들러가 (그 뒤에 시작된) 대상 확인 도중에 버튼을
-        되살리는 문제가 있었다.
-        """
-        if self.resume_mode:
-            # 재개 모드는 범위가 잠겨 있다.
-            return
-        busy = self._is_scan_inflight("discover") or self._is_scan_inflight("target")
-        self.discover_btn.setEnabled(not busy)
-        # '완료여부 확인'은 찾은 파티션이 있을 때만 의미가 있다.
-        self.check_completed_btn.setEnabled(not busy and bool(self.discovered_partitions))
-
-    def _is_running(self) -> bool:
-        if self.run_state == "running":
-            return True
-        return bool(self.worker and getattr(self.worker, "is_running", False))
 
     def _update_nav_state(self):
         idx = self.pages.currentIndex()
@@ -1361,32 +1211,6 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
         self.eta_metric.set_value(str(stats.get("eta_time", "계산 중")))
         self.elapsed_metric.set_value(str(stats.get("elapsed_time", "00:00:00")))
 
-    def _get_processed_rows(self) -> int:
-        """이 이력에서 지금까지 옮긴 누적 행 수.
-
-        체크포인트 합계를 쓴다. 워커의 카운터는 실행 1회분만 세므로,
-        재개한 뒤 그 값을 이력에 쓰면 진행량이 뒤로 간다.
-
-        둘 중 큰 값을 취한다. 어느 쪽도 실제보다 클 수 없는 하한이다 —
-        체크포인트 기록이 조용히 실패하면 합계가 작고, 재개 실행이라면
-        워커 카운터가 작다. 진행량을 잃는 쪽으로 틀리지 않게 한다.
-        """
-        counts = []
-
-        if self.history_id:
-            try:
-                counts.append(self.checkpoint_manager.get_processed_rows(self.history_id))
-            except Exception as e:
-                self.add_log(f"진행량 집계 실패, 이번 실행분만 기록합니다: {e}", "WARNING")
-
-        if self.worker and hasattr(self.worker, "get_stats"):
-            try:
-                counts.append(int(self.worker.get_stats().get("total_rows") or 0))
-            except Exception:
-                pass
-
-        return max(counts, default=0)
-
     def on_worker_finished(self):
         was_normal_completion = bool(self.worker and getattr(self.worker, "is_running", False))
         if self.worker:
@@ -1466,43 +1290,3 @@ class FileArchiveMigrationDialog(PartitionListMixin, ScanHostMixin, QDialog):
         self.add_log(f"오류 발생: {error_msg}", "ERROR")
         self._set_run_state("failed", "실행 로그에서 원인을 확인하세요")
         QMessageBox.critical(self, "오류", error_msg)
-
-    def add_log(self, message: str, level: str = "INFO"):
-        timestamp = datetime.now().strftime("%H:%M:%S")
-        # 메시지에 <, & 같은 문자가 있어도 그대로 보이도록 이스케이프한다.
-        safe = html.escape(message).replace("\n", "<br>")
-        self.log_text.append(
-            f'<span style="color:{TEXT_MUTED}">[{timestamp}]</span> '
-            f'<span style="color:{log_color(level)}">{level:<7} {safe}</span>'
-        )
-        self.log_text.moveCursor(QTextCursor.MoveOperation.End)
-        log_emitter.emit_log(level, message)
-
-    def _block_close_while_running(self) -> bool:
-        if not self._is_running():
-            return False
-        QMessageBox.warning(
-            self,
-            "진행 중",
-            "작업 진행 중에는 닫을 수 없습니다.\n먼저 '작업 취소'로 작업을 멈추세요.",
-        )
-        return True
-
-    def reject(self):
-        # Esc 키는 closeEvent를 거치지 않을 수 있으므로 여기서도 막는다.
-        if self._block_close_while_running():
-            return
-        if not self._prepare_close():
-            QTimer.singleShot(self.SCAN_SHUTDOWN_STEP_MS, self.reject)
-            return
-        super().reject()
-
-    def closeEvent(self, event):
-        if self._block_close_while_running():
-            event.ignore()
-            return
-        if not self._prepare_close():
-            event.ignore()
-            QTimer.singleShot(self.SCAN_SHUTDOWN_STEP_MS, self.close)
-            return
-        event.accept()

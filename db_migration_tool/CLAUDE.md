@@ -41,8 +41,8 @@
   `file_archive_workers.py`(파일 export/import), `archive_manifest.py`(아카이브 manifest),
   `performance_metrics.py`, `table_types.py`.
 - `ui/` — `main_window.py`, `tray_icon.py`, `theme.py`(디자인 토큰, 전역 스타일 소스),
-  `dialogs/`(`connection_dialog.py`, `migration_wizard_dialog.py`(2001줄, 최대 다이얼로그),
-  `file_archive_migration_dialog.py`, `history_dialog.py`, `license_dialog.py`,
+  `dialogs/`(`connection_dialog.py`, `migration_wizard_dialog.py`(최대 다이얼로그),
+  `file_archive_migration_dialog.py`, `migration_wizard_base.py`·`partition_list.py`(두 마법사의 공용 코드 — 규칙은 `src/ui/CLAUDE.md`), `history_dialog.py`, `license_dialog.py`,
   `log_viewer_dialog.py`, `scan_host.py`, `connection_mapper.py`), `viewmodels/`, `widgets/`.
 - `database/` — `local_db.py`(APPDATA SQLite), `repository.py`, `postgres_utils.py`,
   `version_info.py`/`version_params.py`/`version_sql.py`(PG 버전별 SQL 분기).

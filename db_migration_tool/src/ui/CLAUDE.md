@@ -15,12 +15,40 @@
 - `dialogs/connection_dialog.py`: 소스/대상 엔드포인트 연결 정보를 입력받고 탭 안에서 바로 검증합니다.
 - `dialogs/migration_wizard_dialog.py`: PostgreSQL → PostgreSQL COPY 마이그레이션 3단계 마법사입니다.
 - `dialogs/file_archive_migration_dialog.py`: PostgreSQL ↔ File Archive 마이그레이션 3단계 마법사입니다.
+- `dialogs/migration_wizard_base.py`: 두 마법사의 공통 기반 `MigrationWizardBase` — 이동·닫기·실행 로그·범위 페이지의 공통 규칙.
+- `dialogs/partition_list.py`: `PartitionSummary`와 `PartitionListMixin` — 파티션 목록의 그리기·이름 필터·일괄 선택·선택 합계.
 - `dialogs/history_dialog.py`: 작업 이력을 조회합니다(modeless 싱글톤).
 - `dialogs/log_viewer_dialog.py`: 실시간 로그와 이력을 확인하는 창을 제공합니다.
-- `dialogs/scan_host.py`: 두 마법사가 공유하는 조회(scan) 골격 — `ScanHostMixin`(세대·수명·재진입),
+- `dialogs/scan_host.py`: 조회(scan) 골격 — `ScanHostMixin`(세대·수명·재진입),
   `format_row_count()`(추정치 표기), `PARTITION_DISPLAY_LIMIT`, `build_log_retention_hint()`,
   `build_table_type_group()`('마이그레이션 항목' 박스), 재개 잠금(`_lock_options_for_resume()` / `_unlock_options_for_new_run()`).
 - `widgets/instruments.py`: 두 마법사가 공유하는 계기 위젯 — `StatusLamp`(상태 램프), `StepRail`(단계 표시), `MetricReadout`(속도/ETA 등 수치).
+
+## 두 마법사의 공용 코드 규칙
+두 마법사는 같은 3단계 창입니다. 같은 규칙을 창마다 따로 적으면 한쪽만 고쳐져 어긋납니다
+(재개 잠금이 DB 마법사에만 있던 것이 그 예입니다).
+
+```text
+MigrationWizardDialog ─┐
+                       ├─ MigrationWizardBase ─┬─ PartitionListMixin  (목록 표시·선택)
+FileArchiveMigration ──┘                       ├─ ScanHostMixin       (조회 세대·수명, 재개 잠금)
+Dialog                                         └─ QDialog
+```
+
+- 두 마법사에서 **논리가 같은** 동작은 `MigrationWizardBase`나 믹스인에 한 번만 둡니다. 창마다 다른 값은
+  클래스 상수(`CLOSE_BLOCKED_TEXT`, `ACTIVE_RUN_STATES`)나 훅(`_source_label()`, `_table_type_tooltip()`,
+  `_is_completed_like()`, `_fill_partition_items()`)으로 냅니다.
+- 이름이 같아도 **판단이 다른** 메서드는 합치지 않습니다: `start_migration`, `go_next`, `_update_nav_state`,
+  `discover_partitions`, `check_target_completed`, `_on_target_check_finished`, `_on_table_type_changed`,
+  `_set_run_state`, `_fill_partition_items`. 아카이브에는 '완료여부 확인' 게이트(`_selection_verified`)가 있고
+  DB 마법사에는 일시정지·COPY 모드·이전 완료 기록이 있습니다. 합치려면 동작 결정이 먼저입니다.
+- 워커·이력 관리자를 **만드는** 코드는 각 창 모듈에 둡니다. 테스트가 그 모듈의 이름
+  (`HistoryManager`, `CheckpointManager`, 워커 클래스, `prompt_archive_security`)을 바꿔 끼웁니다.
+- 새 모듈 이름을 `wizard_`·`bench_`로 시작하게 짓지 않습니다. `.gitignore`의 `wizard_*.py`·`bench_*.py`에 걸려 추적되지 않습니다.
+- 확인: `tests/ui/dialogs/test_wizard_shared_behaviour.py`가 같은 테스트를 세 종류의 창(DB, 아카이브 내보내기·가져오기)에
+  돌립니다. 닫기와 조회 슬롯은 Qt를 거쳐(Esc, 창 닫기, 실제 시그널) 확인합니다. 공용 코드에 동작을 더하면 여기에 테스트를 더합니다.
+- 테스트에서 실행 상태를 'running'으로 둔 창은 `qtbot.addWidget(dlg, before_close_func=...)`로 닫히기 전에 되돌립니다.
+  그러지 않으면 pytest-qt가 창을 닫을 때 실제 경고 창이 떠서 테스트가 멈춥니다.
 
 ## 조회(scan) 규칙
 탐색·대상 확인·검증은 DB를 오래 붙잡으므로 반드시 `src/core/scan_workers.py`의 워커로 돌리고,
@@ -42,10 +70,10 @@
 바꿀 수 있게 두면 화면과 실행이 어긋납니다.
 
 - '이어서 진행'으로 들어오면 `ScanHostMixin._lock_options_for_resume()`, '새 작업으로 진행'이면 `resume_mode = False` 뒤
-  `_unlock_options_for_new_run()`을 부릅니다. 두 마법사가 같은 구현을 씁니다. 창마다 더 잠글 위젯은
-  `_extra_resume_lock_widgets()`로 냅니다.
+  `_unlock_options_for_new_run()`을 부릅니다(`MigrationWizardBase._on_new_run_clicked`). 두 마법사가 같은 구현을 씁니다.
+  창마다 더 잠글 위젯은 `_extra_resume_lock_widgets()`로 냅니다.
 - 값이 바뀔 때 위젯을 켜는 핸들러는 `resume_mode`면 켜지 않습니다(잠금이 풀립니다):
-  `_sync_scan_buttons()`, `_guard_last_table_type()`, DB 마법사의 `_on_copy_mode_changed()`(배치 크기).
+  `MigrationWizardBase`의 `_sync_scan_buttons()`·`_guard_last_table_type()`, DB 마법사의 `_on_copy_mode_changed()`(배치 크기).
 - 날짜를 바꾸는 입력은 모두 잠급니다. 프리셋 버튼(`preset_buttons`)은 잠긴 날짜 칸의 값도 바꿉니다.
 - 재개 모드에서는 목록 선택을 실행 대상으로 쓰지 않습니다(`go_next`, `start_migration`, 요약). 고정 목록이 비어 있어도
   목록으로 대신하지 않습니다 — 대신하면 옛 이력 번호로 계획에 없는 파티션이 실행됩니다. 재개 뒤에 도착한 탐색 결과도 버립니다.
