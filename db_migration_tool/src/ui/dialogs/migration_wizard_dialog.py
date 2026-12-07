@@ -447,12 +447,13 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
         self.preset_yesterday_btn.clicked.connect(lambda: self._set_preset_days(1, yesterday=True))
         self.preset_7d_btn.clicked.connect(lambda: self._set_preset_days(7))
         self.preset_30d_btn.clicked.connect(lambda: self._set_preset_days(30))
-        for btn in (
+        self.preset_buttons = [
             self.preset_today_btn,
             self.preset_yesterday_btn,
             self.preset_7d_btn,
             self.preset_30d_btn,
-        ):
+        ]
+        for btn in self.preset_buttons:
             btn.setProperty("variant", "chip")
             btn.setAutoDefault(False)
             row_dates.addWidget(btn)
@@ -689,7 +690,9 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
             # 재개 모드의 실행 대상은 미완료 체크포인트지 목록의 체크 상태가 아니다.
             # 여기서 목록 선택을 요구하면 재개 → 이전 → 다음에서 실행 페이지로
             # 영영 못 돌아간다(목록은 탐색한 적이 없어 비어 있다).
-            if self.resume_mode and self._frozen_selection:
+            # 고정 목록이 비어 있어도 목록 선택으로 넘어가지 않는다. 넘어가면 그 선택이
+            # 옛 이력 번호로, 계획에 없는 파티션을 실행한다.
+            if self.resume_mode:
                 self.pages.setCurrentIndex(2)
                 self._update_step_ui()
                 self._update_nav_state()
@@ -968,43 +971,13 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
         # 분모는 실행 시작 시점의 추정치다. 정확한 값처럼 쓰지 않는다.
         return f"{done:,} / 약 {planned:,} rows ({percent}%)"
 
-    def _lock_options_for_resume(self):
-        # 재개 모드에서는 옵션 변경 불가 (결정 4:A)
-        for cb in self.table_type_checkboxes.values():
-            cb.setEnabled(False)
-        self.stop_on_error_radio.setEnabled(False)
-        self.skip_on_error_radio.setEnabled(False)
-        self.batch_size_spin.setEnabled(False)
-        self.copy_mode_combo.setEnabled(False)
-        self.start_date_edit.setEnabled(False)
-        self.end_date_edit.setEnabled(False)
-        self.discover_btn.setEnabled(False)
-        self.check_completed_btn.setEnabled(False)
-        self.select_all_btn.setEnabled(False)
-        self.select_none_btn.setEnabled(False)
-        self.select_pending_btn.setEnabled(False)
+    def _extra_resume_lock_widgets(self) -> list:
+        # 재개 모드에서는 옵션 변경 불가 (결정 4:A). 공통 위젯은 ScanHostMixin이 잠근다.
+        return [self.batch_size_spin, self.copy_mode_combo]
 
-    def _unlock_options_for_new_run(self):
-        """재개용 잠금을 되돌린다.
-
-        '이어서 진행'을 눌렀다가 '새 작업으로 진행'으로 마음을 바꾸면
-        옵션이 잠긴 채로 남아 범위를 다시 고를 수 없게 된다.
-        """
-        self.stop_on_error_radio.setEnabled(True)
-        self.skip_on_error_radio.setEnabled(True)
-        self.copy_mode_combo.setEnabled(True)
-        self.start_date_edit.setEnabled(True)
-        self.end_date_edit.setEnabled(True)
-        # 조회 버튼은 직접 켜지 않는다. 탐색이 아직 도는 중일 수 있고,
-        # 그러면 눌러도 반응 없는 죽은 버튼이 된다.
-        self._sync_scan_buttons()
-        self.select_all_btn.setEnabled(True)
-        self.select_none_btn.setEnabled(True)
-        self.select_pending_btn.setEnabled(True)
+    def _after_resume_unlock(self) -> None:
         # 배치 크기는 COPY 모드에 따라 달라지므로 그 규칙에 맡긴다.
         self._on_copy_mode_changed(self.copy_mode_combo.currentIndex())
-        # 체크박스는 '마지막 하나' 규칙이 다시 정한다.
-        self._guard_last_table_type()
 
     def _force_python_copy_for_resume(self):
         """재개는 Python COPY만 가능하다(server-side는 중단 지점을 못 잡는다)."""
@@ -1125,16 +1098,19 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
     def _on_copy_mode_changed(self, _idx: int):
         label = self.copy_mode_combo.currentText() if hasattr(self, "copy_mode_combo") else ""
 
+        # 재개 모드에서는 옵션이 잠겨 있다. 재개가 COPY 모드를 Python으로 강제할 때 이 핸들러가
+        # 불리는데, 여기서 배치 크기를 켜면 잠금이 풀린다(AUTO·Server-side에서 재개할 때 그랬다).
+        unlocked = not self.resume_mode
         if label.startswith("Server-side"):
             self.copy_mode = "server"
             self.batch_size_spin.setEnabled(False)  # 서버 모드면 배치 크기 무의미
         elif label.startswith("Python"):
             self.copy_mode = "python"
-            self.batch_size_spin.setEnabled(True)
+            self.batch_size_spin.setEnabled(unlocked)
         else:
             self.copy_mode = "auto"
             # auto는 fallback 시 배치 크기 의미가 있으므로 활성화
-            self.batch_size_spin.setEnabled(True)
+            self.batch_size_spin.setEnabled(unlocked)
 
     def _set_preset_days(self, days: int, yesterday: bool = False):
         today = datetime.now().date()
@@ -1230,6 +1206,10 @@ class MigrationWizardDialog(ScanHostMixin, QDialog):
 
     def _on_discovery_result(self, gen: int, payload: object):
         if not self._is_current_generation(gen):
+            return
+        if self.resume_mode:
+            # 탐색하던 중에 재개로 들어왔다. 이력과 날짜가 같으면 세대가 바뀌지 않아
+            # 위 검사를 통과하지만, 재개는 목록을 쓰지 않는다.
             return
         partitions = cast(list, payload)
         summaries: list[PartitionSummary] = []

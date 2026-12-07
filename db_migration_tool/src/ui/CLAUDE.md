@@ -19,7 +19,7 @@
 - `dialogs/log_viewer_dialog.py`: 실시간 로그와 이력을 확인하는 창을 제공합니다.
 - `dialogs/scan_host.py`: 두 마법사가 공유하는 조회(scan) 골격 — `ScanHostMixin`(세대·수명·재진입),
   `format_row_count()`(추정치 표기), `PARTITION_DISPLAY_LIMIT`, `build_log_retention_hint()`,
-  `build_table_type_group()`('마이그레이션 항목' 박스).
+  `build_table_type_group()`('마이그레이션 항목' 박스), 재개 잠금(`_lock_options_for_resume()` / `_unlock_options_for_new_run()`).
 - `widgets/instruments.py`: 두 마법사가 공유하는 계기 위젯 — `StatusLamp`(상태 램프), `StepRail`(단계 표시), `MetricReadout`(속도/ETA 등 수치).
 
 ## 조회(scan) 규칙
@@ -36,6 +36,24 @@
 - **재진입**: 시작 전 `_is_scan_inflight(kind)`로 막습니다. `isRunning()`만으로는 `run()`이 끝나고
   결과 슬롯이 아직 안 돈 구간을 놓칩니다.
 - 워커 시그널은 **람다로 연결하지 않습니다**. 수신자 QObject가 없어 다이얼로그 파괴 시 자동 해제되지 않습니다.
+
+## 재개(resume) 잠금 규칙
+재개의 실행 대상은 원래 계획의 미완료분(`_frozen_selection`)으로 고정됩니다. 범위 페이지의 값은 재개 실행에 쓰이지 않으므로,
+바꿀 수 있게 두면 화면과 실행이 어긋납니다.
+
+- '이어서 진행'으로 들어오면 `ScanHostMixin._lock_options_for_resume()`, '새 작업으로 진행'이면 `resume_mode = False` 뒤
+  `_unlock_options_for_new_run()`을 부릅니다. 두 마법사가 같은 구현을 씁니다. 창마다 더 잠글 위젯은
+  `_extra_resume_lock_widgets()`로 냅니다.
+- 값이 바뀔 때 위젯을 켜는 핸들러는 `resume_mode`면 켜지 않습니다(잠금이 풀립니다):
+  `_sync_scan_buttons()`, `_guard_last_table_type()`, DB 마법사의 `_on_copy_mode_changed()`(배치 크기).
+- 날짜를 바꾸는 입력은 모두 잠급니다. 프리셋 버튼(`preset_buttons`)은 잠긴 날짜 칸의 값도 바꿉니다.
+- 재개 모드에서는 목록 선택을 실행 대상으로 쓰지 않습니다(`go_next`, `start_migration`, 요약). 고정 목록이 비어 있어도
+  목록으로 대신하지 않습니다 — 대신하면 옛 이력 번호로 계획에 없는 파티션이 실행됩니다. 재개 뒤에 도착한 탐색 결과도 버립니다.
+- 에러 처리(중단/건너뛰기)는 이력에 저장하지 않습니다. 재개는 '이어서 진행'을 누른 순간의 화면 값으로 고정됩니다
+  (창을 열고 바로 재개하면 기본값 '중단').
+- 실행을 한 번 시작한 창은 그 실행에 묶입니다(실행 페이지의 '이전'이 꺼짐, `_update_nav_state`).
+- 확인: `tests/ui/test_history_guards.py`의 `TestResumeLocksScope`, `TestResumeErrorPolicy`, `TestResumeWithNothingPending`,
+  `TestArchiveResumeIgnoresTheList`.
 
 ## 숫자 표기 규칙
 PostgreSQL 소스의 행 수는 플래너 통계 기반 **추정치**입니다. `format_row_count(count, estimated)`로

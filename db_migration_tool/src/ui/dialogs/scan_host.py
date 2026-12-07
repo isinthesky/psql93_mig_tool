@@ -26,9 +26,14 @@
 - 닫기 경로에서 `_prepare_close()`를 부른다.
 - 필요하면 `_on_scan_generation_changed` / `_sync_scan_buttons` /
   `_set_scan_status`를 재정의한다.
+- 재개로 들어오면 `_lock_options_for_resume()`, 새 작업으로 돌아가면
+  `_unlock_options_for_new_run()`을 부른다. `_sync_scan_buttons()`와
+  `_guard_last_table_type()`은 `resume_mode`면 위젯을 켜지 않게 만든다.
 """
 
 from __future__ import annotations
+
+from typing import Any, cast
 
 from PySide6.QtCore import Qt, QThread
 
@@ -186,6 +191,73 @@ class ScanHostMixin:
 
     def _set_scan_status(self, text: str) -> None:
         """조회 상태 문구를 표시한다. 쓰는 쪽에서 재정의한다."""
+
+    # ── 재개 잠금 ───────────────────────────────────────────
+    # 재개의 실행 대상은 원래 계획의 미완료분으로 고정된다. 범위 페이지를 바꿀 수 있게 두면
+    # 바꾼 내용이 실행에 반영되지 않아, 제외했다고 믿은 파티션이 실행되거나 추가했다고 믿은
+    # 파티션이 실행되지 않는다. 두 마법사가 여기 한 곳의 규칙으로 잠그고 푼다
+    # (예전에는 DB 마법사에만 있어 아카이브 마법사는 재개 중에도 범위를 바꿀 수 있었다).
+    def _resume_lock_widgets(self) -> list[Any]:
+        """재개 중에 바꿀 수 없는 범위 페이지 위젯."""
+        host = cast(Any, self)
+        return [
+            *host.table_type_checkboxes.values(),
+            host.stop_on_error_radio,
+            host.skip_on_error_radio,
+            host.start_date_edit,
+            host.end_date_edit,
+            # 프리셋은 잠긴 날짜 칸의 값도 바꾼다(setDate는 비활성 위젯에도 먹는다).
+            *host.preset_buttons,
+            host.discover_btn,
+            host.check_completed_btn,
+            host.select_all_btn,
+            host.select_none_btn,
+            host.select_pending_btn,
+            *self._extra_resume_lock_widgets(),
+        ]
+
+    def _extra_resume_lock_widgets(self) -> list[Any]:
+        """창마다 더 잠글 위젯. 쓰는 쪽에서 재정의한다."""
+        return []
+
+    def _lock_options_for_resume(self) -> None:
+        """'이어서 진행'으로 들어왔을 때 범위 페이지를 잠근다.
+
+        잠근 뒤에도 `_sync_scan_buttons()`와 `_guard_last_table_type()`이 위젯을 다시 켜지
+        않도록, 쓰는 쪽의 두 메서드는 `resume_mode`면 켜지 않아야 한다. 값이 바뀔 때 위젯을
+        켜는 다른 핸들러(DB 마법사의 COPY 모드 → 배치 크기)도 마찬가지다.
+        """
+        for widget in self._resume_lock_widgets():
+            widget.setEnabled(False)
+
+    def _unlock_options_for_new_run(self) -> None:
+        """재개용 잠금을 되돌린다. `resume_mode`를 False로 바꾼 뒤에 부른다.
+
+        '이어서 진행'을 눌렀다가 '새 작업으로 진행'으로 마음을 바꾸면
+        옵션이 잠긴 채로 남아 범위를 다시 고를 수 없게 된다.
+        """
+        host = cast(Any, self)
+        for widget in (
+            host.stop_on_error_radio,
+            host.skip_on_error_radio,
+            host.start_date_edit,
+            host.end_date_edit,
+            *host.preset_buttons,
+            host.select_all_btn,
+            host.select_none_btn,
+            host.select_pending_btn,
+            *self._extra_resume_lock_widgets(),
+        ):
+            widget.setEnabled(True)
+        # 조회 버튼은 직접 켜지 않는다. 탐색이 아직 도는 중일 수 있고,
+        # 그러면 눌러도 반응 없는 죽은 버튼이 된다.
+        self._sync_scan_buttons()
+        # 체크박스는 '마지막 하나' 규칙이 다시 정한다.
+        host._guard_last_table_type()
+        self._after_resume_unlock()
+
+    def _after_resume_unlock(self) -> None:
+        """잠금을 푼 뒤 창마다 다시 적용할 규칙. 쓰는 쪽에서 재정의한다."""
 
     # ── 취소·정리 ───────────────────────────────────────────
     @staticmethod

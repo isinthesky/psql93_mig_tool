@@ -478,6 +478,7 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         dg.addLayout(row_dates)
 
         presets = QHBoxLayout()
+        self.preset_buttons: list[QPushButton] = []
         for label, days, yesterday in [
             ("오늘", 0, False),
             ("어제", 1, True),
@@ -492,6 +493,7 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
                 lambda _checked=False, d=days, y=yesterday: self._set_preset_days(d, y)
             )
             presets.addWidget(btn)
+            self.preset_buttons.append(btn)
         presets.addStretch(1)
         dg.addLayout(presets)
         layout.addWidget(date_group)
@@ -618,7 +620,8 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         only_one = sum(1 for cb in self.table_type_checkboxes.values() if cb.isChecked()) == 1
         for table_type, cb in self.table_type_checkboxes.items():
             lock = only_one and cb.isChecked()
-            cb.setEnabled(not lock)
+            # 재개 모드에서는 범위가 잠겨 있다(ScanHostMixin._lock_options_for_resume).
+            cb.setEnabled(not lock and not self.resume_mode)
             cb.setToolTip(
                 "최소 1개 항목은 선택되어 있어야 합니다."
                 if lock
@@ -677,6 +680,8 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         self.history_id = self._incomplete_history.id
         # 재개 대상은 남아 있는 checkpoint가 아니라 불변 계획 기준 미완료다.
         self._frozen_selection = list(check.pending)
+        # 실행 대상이 고정됐으므로 범위 페이지는 바꿀 수 없게 한다(DB 마법사와 같은 규칙).
+        self._lock_options_for_resume()
         if check.supplemented:
             self.add_log(
                 f"계획 대비 누락된 체크포인트 {len(check.supplemented)}개를 보충했습니다",
@@ -700,6 +705,7 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         self.resume_mode = False
         self.history_id = None
         self._frozen_selection = []
+        self._unlock_options_for_new_run()
         self._set_run_state("idle")
         self.incomplete_group.setVisible(False)
         self.connection_hint.setText(
@@ -870,6 +876,10 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
 
     def _on_discovery_result(self, gen: int, payload: object):
         if not self._is_current_generation(gen):
+            return
+        if self.resume_mode:
+            # 탐색하던 중에 재개로 들어왔다. 이력과 날짜가 같으면 세대가 바뀌지 않아
+            # 위 검사를 통과하지만, 재개는 목록을 쓰지 않는다.
             return
 
         self.discovered_partitions = [
@@ -1139,7 +1149,9 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         elif idx == 1:
             # 재개 모드의 실행 대상은 미완료 체크포인트지 목록의 체크 상태가 아니다.
             # 여기서 목록 선택을 요구하면 재개 → 이전 → 다음에서 실행 페이지로 못 돌아간다.
-            if self.resume_mode and self._frozen_selection:
+            # 고정 목록이 비어 있어도 목록 선택으로 넘어가지 않는다. 넘어가면 그 선택이
+            # '완료여부 확인' 없이 굳어, 옛 이력 번호로 계획에 없는 파티션이 실행된다.
+            if self.resume_mode:
                 self.pages.setCurrentIndex(2)
                 self._refresh_summary()
                 self._update_step_text()
@@ -1217,6 +1229,9 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         탐색 완료 핸들러가 (그 뒤에 시작된) 대상 확인 도중에 버튼을
         되살리는 문제가 있었다.
         """
+        if self.resume_mode:
+            # 재개 모드는 범위가 잠겨 있다.
+            return
         busy = self._is_scan_inflight("discover") or self._is_scan_inflight("target")
         self.discover_btn.setEnabled(not busy)
         # '완료여부 확인'은 찾은 파티션이 있을 때만 의미가 있다.
@@ -1280,7 +1295,12 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
         return total, any(part.row_count_estimated for part in picked)
 
     def _refresh_summary(self):
-        parts = self._frozen_selection or self.get_selected_partition_names()
+        # 재개는 고정된 미완료 목록만 실행한다. 요약도 같은 목록을 보여 준다.
+        parts = (
+            list(self._frozen_selection)
+            if self.resume_mode
+            else self._frozen_selection or self.get_selected_partition_names()
+        )
         mode_text = {
             "postgres_to_file": "PostgreSQL → File Archive",
             "file_to_postgres": "File Archive → PostgreSQL",
@@ -1308,8 +1328,15 @@ class FileArchiveMigrationDialog(ScanHostMixin, QDialog):
                 self.resume_mode = True
                 self._frozen_selection = list(check.pending)
                 self.add_log(f"중단된 작업 재개: 미완료 파티션 {len(check.pending)}개", "INFO")
+                # 요약이 실제 실행 대상(남은 파티션)과 같아지게 한다.
+                self._refresh_summary()
 
-        partitions = self._frozen_selection or self.get_selected_partition_names()
+        # 재개는 고정된 미완료 목록만 실행한다. 목록 선택으로 대신하지 않는다.
+        partitions = (
+            list(self._frozen_selection)
+            if self.resume_mode
+            else self._frozen_selection or self.get_selected_partition_names()
+        )
         if not partitions:
             QMessageBox.warning(self, "파티션 없음", "실행할 파티션이 없습니다.")
             return

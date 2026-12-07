@@ -562,6 +562,322 @@ class TestArchiveResumeGate:
         assert worker_cls.return_value.absent_ok_partitions == frozenset()
 
 
+# ---------------------------------------------------------------- 재개 잠금
+
+
+def _archive_profile(tmp_path) -> ConnectionProfile:
+    return _profile(SRC, {"kind": "file", "archive_path": str(tmp_path / "a")})
+
+
+def _archive(qtbot, profile) -> archive_mod.FileArchiveMigrationDialog:
+    with patch.object(
+        archive_mod.FileArchiveMigrationDialog, "check_connections", lambda self: None
+    ):
+        dlg = archive_mod.FileArchiveMigrationDialog(None, profile)
+    qtbot.addWidget(dlg)
+    return dlg
+
+
+@pytest.fixture(params=["wizard", "archive"])
+def resumable(request, qtbot, db, tmp_path):
+    """미완료 이력이 있는 프로필로 연 마법사(두 종류 모두)."""
+    if request.param == "wizard":
+        profile = _profile()
+        _planned_history(profile)
+        return _wizard(qtbot, profile)
+    profile = _archive_profile(tmp_path)
+    _planned_history(profile)
+    return _archive(qtbot, profile)
+
+
+def _scope_widgets(dlg) -> list:
+    """범위 페이지에서 실행 대상·방식을 바꿀 수 있는 위젯(두 마법사 공통)."""
+    return [
+        *dlg.table_type_checkboxes.values(),
+        dlg.stop_on_error_radio,
+        dlg.skip_on_error_radio,
+        dlg.start_date_edit,
+        dlg.end_date_edit,
+        dlg.discover_btn,
+        dlg.check_completed_btn,
+        dlg.select_all_btn,
+        dlg.select_none_btn,
+        dlg.select_pending_btn,
+        # 프리셋은 잠긴 날짜 칸의 값도 바꾼다.
+        *dlg.preset_buttons,
+    ]
+
+
+class TestResumeLocksScope:
+    """재개의 실행 대상은 원래 계획의 미완료분으로 고정된다.
+
+    범위 페이지를 바꿀 수 있게 두면 바꾼 내용이 실행에 반영되지 않아, 제외했다고 믿은 파티션이
+    실행되거나 추가했다고 믿은 파티션이 실행되지 않는다. 두 마법사가 같은 규칙으로 잠근다.
+    """
+
+    def test_resume_disables_every_scope_option(self, resumable):
+        resumable._on_resume_clicked()
+
+        assert resumable.resume_mode is True
+        enabled = [
+            w.objectName() or type(w).__name__ for w in _scope_widgets(resumable) if w.isEnabled()
+        ]
+        assert enabled == []
+
+    def test_lock_survives_the_rules_that_normally_enable_widgets(self, resumable):
+        """조회 버튼 규칙과 '마지막 항목' 규칙이 잠금을 풀면 안 된다."""
+        resumable._on_resume_clicked()
+
+        resumable._sync_scan_buttons()
+        resumable._guard_last_table_type()
+        next(iter(resumable.table_type_checkboxes.values())).setChecked(True)
+
+        assert not resumable.discover_btn.isEnabled()
+        assert not resumable.check_completed_btn.isEnabled()
+        assert not any(cb.isEnabled() for cb in resumable.table_type_checkboxes.values())
+
+    def test_new_run_unlocks_the_scope_again(self, resumable):
+        resumable._on_resume_clicked()
+
+        resumable._on_new_run_clicked()
+
+        assert resumable.resume_mode is False
+        assert resumable.stop_on_error_radio.isEnabled()
+        assert resumable.skip_on_error_radio.isEnabled()
+        assert resumable.start_date_edit.isEnabled()
+        assert resumable.end_date_edit.isEnabled()
+        assert resumable.discover_btn.isEnabled()
+        assert resumable.select_all_btn.isEnabled()
+        # 하나만 체크돼 있으면 그 항목은 '마지막 하나' 규칙으로 잠기고, 나머지는 켜진다.
+        assert any(cb.isEnabled() for cb in resumable.table_type_checkboxes.values())
+
+    def test_new_run_unlocks_the_date_presets(self, resumable):
+        resumable._on_resume_clicked()
+
+        resumable._on_new_run_clicked()
+
+        assert len(resumable.preset_buttons) == 4
+        assert all(btn.isEnabled() for btn in resumable.preset_buttons)
+
+    @pytest.mark.parametrize("copy_mode_index", [0, 1, 2], ids=["auto", "python", "server"])
+    def test_wizard_batch_size_stays_locked_whatever_the_copy_mode_was(
+        self, qtbot, db, copy_mode_index
+    ):
+        """재개는 COPY 모드를 Python으로 강제한다. 그 신호가 배치 크기 잠금을 풀면 안 된다."""
+        profile = _profile()
+        _planned_history(profile)
+        dlg = _wizard(qtbot, profile)
+        dlg.copy_mode_combo.setCurrentIndex(copy_mode_index)
+
+        dlg._on_resume_clicked()
+
+        assert dlg.copy_mode == "python"
+        assert not dlg.batch_size_spin.isEnabled()
+        assert not dlg.copy_mode_combo.isEnabled()
+
+    @pytest.mark.parametrize("copy_mode_index", [0, 1, 2], ids=["auto", "python", "server"])
+    def test_wizard_new_run_restores_copy_options(self, qtbot, db, copy_mode_index):
+        profile = _profile()
+        _planned_history(profile)
+        dlg = _wizard(qtbot, profile)
+        dlg.copy_mode_combo.setCurrentIndex(copy_mode_index)
+        dlg._on_resume_clicked()
+
+        dlg._on_new_run_clicked()
+
+        assert dlg.copy_mode_combo.isEnabled()
+        # 재개가 강제한 Python COPY가 그대로 남는다(되돌리지 않는 기존 동작). 배치 크기는 Python에서 쓸 수 있다.
+        assert dlg.copy_mode == "python"
+        assert dlg.batch_size_spin.isEnabled()
+
+    def test_scan_result_arriving_after_resume_is_discarded(self, resumable):
+        """이력과 같은 날짜로 탐색하던 중 재개하면 세대가 바뀌지 않는다. 그래도 결과를 받지 않는다."""
+        resumable.start_date_edit.setDate(
+            resumable.start_date_edit.date().fromString("2026-01-01", "yyyy-MM-dd")
+        )
+        resumable.end_date_edit.setDate(
+            resumable.end_date_edit.date().fromString("2026-01-03", "yyyy-MM-dd")
+        )
+        generation = resumable._scan_gen
+        resumable._on_resume_clicked()
+        assert resumable._scan_gen == generation, (
+            "날짜가 같아 세대가 그대로여야 테스트가 의미 있습니다"
+        )
+
+        resumable._on_discovery_result(
+            generation,
+            [
+                {
+                    "table_name": "point_history_270101",
+                    "row_count": 1,
+                    "table_type": wizard_mod.TableType.POINT_HISTORY,
+                }
+            ],
+        )
+
+        assert resumable.discovered_partitions == []
+        assert resumable.partition_list.count() == 0
+
+    def test_declined_resume_leaves_the_scope_unlocked(self, qtbot, db, tmp_path):
+        """재개가 거부되면(연결이 바뀜) 잠그지 않는다."""
+        _planned_history(_archive_profile(tmp_path))
+        moved = _profile(SRC, {"kind": "file", "archive_path": str(tmp_path / "b")})
+        dlg = _archive(qtbot, moved)
+
+        with (
+            patch.object(resume_guard.QMessageBox, "warning"),
+            patch.object(resume_guard.QMessageBox, "question", return_value=NO),
+        ):
+            dlg._on_resume_clicked()
+
+        assert dlg.resume_mode is False
+        assert dlg.discover_btn.isEnabled()
+        assert dlg.start_date_edit.isEnabled()
+
+
+class TestResumeErrorPolicy:
+    """에러 처리는 이력에 저장하지 않는다. 재개는 '이어서 진행'을 누른 순간의 화면 값으로 돈다."""
+
+    def _start(self, dlg):
+        security = MagicMock(passphrase=None, allow_legacy_unverified=False)
+        dlg.source_connected = dlg.target_connected = True
+        with (
+            patch.object(archive_mod, "prompt_archive_security", return_value=security),
+            patch.object(archive_mod, "PostgresToFileArchiveWorker") as archive_worker,
+            patch.object(wizard_mod, "CopyMigrationWorker") as copy_worker,
+        ):
+            dlg.start_migration()
+        _settle(dlg)
+        used = archive_worker if archive_worker.called else copy_worker
+        used.assert_called_once()
+        return used.return_value
+
+    def test_resume_from_a_fresh_window_uses_stop(self, resumable):
+        resumable._on_resume_clicked()
+
+        worker = self._start(resumable)
+
+        assert worker.skip_on_error is False
+
+    def test_policy_chosen_before_resume_is_the_one_that_runs(self, resumable):
+        resumable.skip_on_error_radio.setChecked(True)
+        resumable._on_resume_clicked()
+
+        worker = self._start(resumable)
+
+        assert not resumable.stop_on_error_radio.isEnabled()
+        assert worker.skip_on_error is True
+
+
+class TestResumeWithNothingPending:
+    """계획의 파티션이 모두 끝났는데 이력만 미완료로 남은 경우(마지막 정리 단계에서 실패).
+
+    재개 목록이 비어 있다고 범위 페이지의 목록 선택을 대신 쓰면, 그 선택이 옛 이력 번호로
+    계획에 없는 파티션을 실행한다(가져오기는 대상 테이블을 비우고 다시 넣는다).
+    """
+
+    OTHER = ["point_history_270101", "point_history_270102"]
+
+    def _show_other_partitions(self, dlg) -> None:
+        module = (
+            archive_mod if isinstance(dlg, archive_mod.FileArchiveMigrationDialog) else wizard_mod
+        )
+        dlg.discovered_partitions = [
+            module.PartitionSummary(name, 100, module.TableType.POINT_HISTORY)
+            for name in self.OTHER
+        ]
+        dlg._render_partition_list()
+
+    def test_list_selection_is_never_adopted(self, resumable, db):
+        resumable.source_connected = resumable.target_connected = True
+        self._show_other_partitions(resumable)
+        assert resumable.get_selected_partition_names() == self.OTHER
+        resumable.resume_mode = True
+        resumable.history_id = 1
+        resumable._frozen_selection = []
+        resumable.pages.setCurrentIndex(1)
+
+        security = MagicMock(passphrase=None, allow_legacy_unverified=False)
+        with (
+            patch.object(archive_mod.QMessageBox, "warning") as archive_warning,
+            patch.object(wizard_mod.QMessageBox, "warning") as wizard_warning,
+            patch.object(archive_mod, "prompt_archive_security", return_value=security),
+            patch.object(archive_mod, "PostgresToFileArchiveWorker") as archive_worker,
+            patch.object(wizard_mod, "CopyMigrationWorker") as copy_worker,
+        ):
+            resumable.go_next()
+            resumable._refresh_summary()
+            resumable.start_migration()
+        _settle(resumable)
+
+        assert resumable._frozen_selection == []
+        archive_worker.assert_not_called()
+        copy_worker.assert_not_called()
+        assert archive_warning.called or wizard_warning.called
+        assert _counts(db) == (1, len(PLAN)), "새 이력이나 체크포인트가 생기면 안 됩니다"
+
+
+class TestArchiveResumeIgnoresTheList:
+    """아카이브 재개는 범위 페이지의 목록 선택을 실행 대상으로 쓰지 않는다."""
+
+    OTHER = ["point_history_270101", "point_history_270102"]
+
+    def _show_other_partitions(self, dlg) -> None:
+        dlg.discovered_partitions = [
+            archive_mod.PartitionSummary(name, 100, archive_mod.TableType.POINT_HISTORY)
+            for name in self.OTHER
+        ]
+        dlg._render_partition_list()
+        dlg._update_counts()
+
+    def _start(self, dlg):
+        security = MagicMock(passphrase=None, allow_legacy_unverified=False)
+        with (
+            patch.object(archive_mod, "prompt_archive_security", return_value=security),
+            patch.object(archive_mod, "PostgresToFileArchiveWorker") as worker_cls,
+            patch.object(archive_mod.QMessageBox, "warning") as warning,
+        ):
+            dlg.start_migration()
+        _settle(dlg)
+        return worker_cls, warning
+
+    def test_resume_runs_the_plan_even_if_the_list_shows_something_else(self, qtbot, db, tmp_path):
+        profile = _archive_profile(tmp_path)
+        _planned_history(profile)
+        dlg = _archive(qtbot, profile)
+        dlg._on_resume_clicked()
+
+        dlg.go_back()
+        self._show_other_partitions(dlg)
+        dlg.go_next()
+        worker_cls, _ = self._start(dlg)
+
+        assert dlg.pages.currentIndex() == 2
+        worker_cls.assert_called_once()
+        assert worker_cls.call_args.args[1] == PLAN
+
+    def test_resume_with_nothing_pending_does_not_fall_back_to_the_list(self, qtbot, db, tmp_path):
+        """미완료가 0개인 재개에서 목록 선택이 '완료여부 확인' 없이 옛 이력으로 실행되면 안 된다."""
+        profile = _archive_profile(tmp_path)
+        hid = _planned_history(profile)
+        dlg = _archive(qtbot, profile)
+        dlg.resume_mode = True
+        dlg.history_id = hid
+        dlg._frozen_selection = []
+        dlg.pages.setCurrentIndex(1)
+        self._show_other_partitions(dlg)
+        assert dlg.get_selected_partition_names() == self.OTHER
+
+        with patch.object(archive_mod.QMessageBox, "warning"):
+            dlg.go_next()
+        worker_cls, warning = self._start(dlg)
+
+        assert dlg._frozen_selection == []
+        worker_cls.assert_not_called()
+        warning.assert_called_once()
+        assert _counts(db) == (1, len(PLAN)), "새 이력이나 체크포인트가 생기면 안 됩니다"
+
+
 # ---------------------------------------------------------------- M-12
 
 
