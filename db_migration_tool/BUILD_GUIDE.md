@@ -169,7 +169,10 @@ ISCC 뒤에 인스톨러 서명 훅을 실행한다. gate가 실패하면 인스
 
 ### VC++ prerequisite 검증 (감사 M-09)
 
-`dist\prerequisites\vc_redist.x64.exe`는 저장소에 없고 빌드 호스트에만 있다. 그래서
+인스톨러는 `dist\prerequisites\`의 `vc_redist.x64.exe`와 `설치안내.txt` 두 파일을 담는다. 둘 다 저장소에 없으므로
+새 복제본에서 빌드할 때는 빌드 호스트의 기존 저장소에서 **폴더째** 복사한다(하나라도 없으면 인스톨러 빌드 실패).
+
+`vc_redist.x64.exe`는 빌드 호스트에만 있다. 그래서
 `installer\verify_prerequisites.ps1`이 포함 직전에 확인한다.
 
 - SHA-256이 `installer\prerequisites.sha256`의 고정값과 같을 것
