@@ -20,22 +20,16 @@ from typing import cast
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QButtonGroup,
-    QCheckBox,
     QComboBox,
-    QDateEdit,
     QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QListWidget,
     QListWidgetItem,
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QRadioButton,
     QSpinBox,
     QStackedWidget,
     QTextEdit,
@@ -58,11 +52,10 @@ from src.ui.dialogs.resume_guard import resolve_resume
 from src.ui.dialogs.scan_host import (
     PARTITION_DISPLAY_LIMIT,
     build_log_retention_hint,
-    build_table_type_group,
     format_row_count,
 )
 from src.ui.theme import LOG_MAX_BLOCKS, TEXT_DANGER
-from src.ui.widgets import MetricReadout, StatusLamp, StepRail
+from src.ui.widgets import MetricReadout, StatusLamp, StepRail, build_page, build_section
 from src.ui.widgets.window_sizing import ScrollablePage, resize_within_screen
 
 
@@ -85,6 +78,7 @@ class MigrationWizardDialog(MigrationWizardBase):
     }
     # 일시정지 중에도 워커는 살아 있다. 닫을 수 없다.
     ACTIVE_RUN_STATES = ("running", "paused")
+    CHECK_COMPLETED_TEXT = "완료여부 확인(대상 DB)"
     CLOSE_BLOCKED_TEXT = (
         "마이그레이션 진행 중에는 닫을 수 없습니다.\n먼저 '작업 취소'로 작업을 멈추세요."
     )
@@ -123,7 +117,6 @@ class MigrationWizardDialog(MigrationWizardBase):
 
         # 선택 상태 (Step 2)
         self.selected_table_types: list[TableType] = [TableType.POINT_HISTORY]
-        self.table_type_checkboxes: dict[TableType, QCheckBox] = {}
         self.error_strategy = "stop"  # stop|skip
         # COPY 청크(배치) 크기 기본값: 250k (대용량 환경 튜닝 결과)
         self.batch_size = 250000
@@ -142,12 +135,6 @@ class MigrationWizardDialog(MigrationWizardBase):
         # 맡기면 '새 작업으로 진행'을 거치지 않고 다음으로만 이동한 경우
         # 제한 모드 게이트를 타지 않은 시작 버튼이 남는다.
         self._set_run_state("idle")
-
-        # 기본 날짜: 오늘 하루(파일 아카이브 마법사와 같다). 넓게 잡아 두면 하루치만 옮기려다
-        # 날짜를 바꾸지 않았을 때 여러 날 파티션이 한꺼번에 선택된다. 넓은 범위는 프리셋으로 고른다.
-        today = datetime.now().date()
-        self.start_date_edit.setDate(to_qdate(today))
-        self.end_date_edit.setDate(to_qdate(today))
 
         # 미완료 작업 확인 + 연결 체크
         self._check_incomplete_migration()
@@ -231,7 +218,7 @@ class MigrationWizardDialog(MigrationWizardBase):
         self._update_nav_state()
 
     def _build_page_connection(self) -> QWidget:
-        page = QWidget()
+        page = build_page()
         layout = QVBoxLayout(page)
 
         layout.addWidget(self._create_connection_status_widget())
@@ -249,9 +236,8 @@ class MigrationWizardDialog(MigrationWizardBase):
         layout.addWidget(self.connection_hint)
 
         # 미완료 작업(있을 때만)
-        self.incomplete_group = QGroupBox("미완료 작업")
+        self.incomplete_group, ig = build_section("미완료 작업")
         self.incomplete_group.setVisible(False)
-        ig = QVBoxLayout(self.incomplete_group)
 
         self.incomplete_label = QLabel("")
         self.incomplete_label.setWordWrap(True)
@@ -278,7 +264,7 @@ class MigrationWizardDialog(MigrationWizardBase):
         return page
 
     def _build_page_run(self) -> QWidget:
-        body = QWidget()
+        body = build_page()
         body_layout = QVBoxLayout(body)
         body_layout.setContentsMargins(0, 0, 0, 0)
         body_layout.addWidget(self._create_run_state_rail())
@@ -288,7 +274,7 @@ class MigrationWizardDialog(MigrationWizardBase):
 
         # 시작·일시정지·작업 취소는 스크롤 밖에 둔다. 실행 중에는 창을 닫을 수 없으므로
         # 화면이 작아도 이 버튼들이 가려지면 안 된다.
-        page = QWidget()
+        page = build_page()
         layout = QVBoxLayout(page)
         layout.addWidget(ScrollablePage(body), 1)
         layout.addWidget(self._create_run_controls())
@@ -320,47 +306,9 @@ class MigrationWizardDialog(MigrationWizardBase):
     # Step 2 widgets
     # ----------------------------
 
-    def _create_scope_section(self) -> QWidget:
-        """범위 선택 박스들(항목 · 실행 옵션 · 날짜 · 탐색). 박스는 모두 같은 층에 둔다."""
-        section = QWidget()
-        layout = QVBoxLayout(section)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        # ── 마이그레이션 항목 ──
-        items_group, checkboxes = build_table_type_group(
-            self._on_table_type_changed, tooltip_for=self._table_type_tooltip
-        )
-        self.table_type_checkboxes.update(checkboxes)
-        layout.addWidget(items_group)
-
-        # ── 실행 옵션 ──
-        settings_group = QGroupBox("실행 옵션")
-        settings_layout = QVBoxLayout(settings_group)
-
-        row_opts = QHBoxLayout()
-        row_opts.addWidget(QLabel("에러 처리:"))
-        self.stop_on_error_radio = QRadioButton("중단")
-        self.stop_on_error_radio.setChecked(True)
-        self.skip_on_error_radio = QRadioButton("건너뛰기(파티션 단위)")
-        bg = QButtonGroup(self)
-        bg.addButton(self.stop_on_error_radio)
-        bg.addButton(self.skip_on_error_radio)
-        self.stop_on_error_radio.toggled.connect(self._on_error_strategy_changed)
-        self.skip_on_error_radio.toggled.connect(self._on_error_strategy_changed)
-        row_opts.addWidget(self.stop_on_error_radio)
-        row_opts.addWidget(self.skip_on_error_radio)
-        row_opts.addSpacing(20)
-        row_opts.addWidget(QLabel("배치 크기:"))
-        self.batch_size_spin = QSpinBox()
-        self.batch_size_spin.setMinimum(1000)
-        self.batch_size_spin.setMaximum(500000)
-        self.batch_size_spin.setSingleStep(10000)
-        self.batch_size_spin.setValue(self.batch_size)
-        self.batch_size_spin.setSuffix(" rows")
-        self.batch_size_spin.setToolTip("COPY 청크 단위 LIMIT (1,000 ~ 500,000)")
-        row_opts.addWidget(self.batch_size_spin)
-        row_opts.addSpacing(20)
-        row_opts.addWidget(QLabel("COPY 모드:"))
+    def _create_extra_setting_sections(self) -> list[QGroupBox]:
+        # COPY 모드가 배치 크기의 사용 여부를 정하므로 먼저 둔다.
+        mode_section, mode_layout = build_section("COPY 모드", "데이터를 옮기는 방식")
         self.copy_mode_combo = QComboBox()
         # 항목은 이름만, 설명은 툴팁으로. 문장을 넣으면 콤보가 한 줄을 다 먹는다.
         self.copy_mode_combo.addItems(
@@ -375,158 +323,39 @@ class MigrationWizardDialog(MigrationWizardBase):
             "Python: 청크/체크포인트 기반 재개(resume) 가능\n"
             "Server-side: OS 파이프 기반 스트리밍(가장 빠름), 중단 시 해당 파티션 재개 불가"
         )
-
         self.copy_mode_combo.setCurrentIndex(0)  # 기본값: AUTO
-        self.copy_mode_combo.currentIndexChanged.connect(self._on_copy_mode_changed)
-        row_opts.addWidget(self.copy_mode_combo)
-        row_opts.addStretch(1)
-        settings_layout.addLayout(row_opts)
+        mode_layout.addWidget(self.copy_mode_combo)
 
-        self.server_copy_warning = QLabel("⚠ Server-side COPY는 재개 모드에서 사용할 수 없습니다.")
+        self.server_copy_warning = QLabel("⚠ 재개 모드에서는 사용할 수 없습니다.")
         self.server_copy_warning.setProperty("role", "lampText")
         self.server_copy_warning.setProperty("state", "busy")
         self.server_copy_warning.setVisible(False)
-        settings_layout.addWidget(self.server_copy_warning)
+        mode_layout.addWidget(self.server_copy_warning)
+        mode_layout.addStretch(1)
 
-        layout.addWidget(settings_group)
+        batch_section, batch_layout = build_section("배치 크기", "한 번에 복사하는 행 수")
+        self.batch_size_spin = QSpinBox()
+        self.batch_size_spin.setMinimum(1000)
+        self.batch_size_spin.setMaximum(500000)
+        self.batch_size_spin.setSingleStep(10000)
+        self.batch_size_spin.setValue(self.batch_size)
+        self.batch_size_spin.setSuffix(" rows")
+        self.batch_size_spin.setToolTip("COPY 청크 단위 LIMIT (1,000 ~ 500,000)")
+        batch_layout.addWidget(self.batch_size_spin)
+        batch_layout.addStretch(1)
 
-        # ── 날짜 범위 ──
-        date_group = QGroupBox("날짜 범위")
-        date_layout = QVBoxLayout(date_group)
-
-        row_dates = QHBoxLayout()
-        row_dates.addWidget(QLabel("시작"))
-        self.start_date_edit = QDateEdit()
-        self.start_date_edit.setCalendarPopup(True)
-        # 날짜가 바뀌면 지금 목록은 무효다. 프리셋 버튼과 재개 모드의
-        # setDate()도 이 시그널을 타므로 한 곳만 걸면 전부 덮인다.
-        self.start_date_edit.dateChanged.connect(self._on_scan_condition_changed)
-        row_dates.addWidget(self.start_date_edit)
-        row_dates.addWidget(QLabel("종료"))
-        self.end_date_edit = QDateEdit()
-        self.end_date_edit.setCalendarPopup(True)
-        self.end_date_edit.dateChanged.connect(self._on_scan_condition_changed)
-        row_dates.addWidget(self.end_date_edit)
-        row_dates.addSpacing(16)
-
-        self.preset_today_btn = QPushButton("오늘")
-        self.preset_yesterday_btn = QPushButton("어제")
-        self.preset_7d_btn = QPushButton("최근 7일")
-        self.preset_30d_btn = QPushButton("최근 30일")
-        self.preset_today_btn.clicked.connect(lambda: self._set_preset_days(0))
-        self.preset_yesterday_btn.clicked.connect(lambda: self._set_preset_days(1, yesterday=True))
-        self.preset_7d_btn.clicked.connect(lambda: self._set_preset_days(7))
-        self.preset_30d_btn.clicked.connect(lambda: self._set_preset_days(30))
-        self.preset_buttons = [
-            self.preset_today_btn,
-            self.preset_yesterday_btn,
-            self.preset_7d_btn,
-            self.preset_30d_btn,
-        ]
-        for btn in self.preset_buttons:
-            btn.setProperty("variant", "chip")
-            btn.setAutoDefault(False)
-            row_dates.addWidget(btn)
-        row_dates.addStretch(1)
-        date_layout.addLayout(row_dates)
-
-        layout.addWidget(date_group)
-
-        # ── 파티션 탐색 및 선택 ──
-        action_group = QGroupBox("파티션 탐색 및 선택")
-        action_layout = QVBoxLayout(action_group)
-
-        row_actions = QHBoxLayout()
-        self.discover_btn = QPushButton("파티션 찾기")
-        self.discover_btn.setObjectName("primaryAction")
-        self.discover_btn.setToolTip("선택한 항목과 날짜 범위에 해당하는 소스 파티션을 찾습니다.")
-        self.discover_btn.setAutoDefault(False)
-        self.discover_btn.clicked.connect(self.discover_partitions)
-        self.check_completed_btn = QPushButton("완료여부 확인(대상 DB)")
-        self.check_completed_btn.setToolTip("대상 DB에 이미 데이터가 있는 파티션을 표시합니다.")
-        self.check_completed_btn.setAutoDefault(False)
-        self.check_completed_btn.clicked.connect(self.check_target_completed)
-        self.check_completed_btn.setEnabled(False)
-        row_actions.addWidget(self.discover_btn)
-        row_actions.addWidget(self.check_completed_btn)
-        self.discover_status = QLabel("날짜/항목을 선택하고 ‘파티션 찾기’를 눌러주세요.")
-        self.discover_status.setProperty("role", "hint")
-        row_actions.addWidget(self.discover_status)
-        row_actions.addStretch(1)
-        action_layout.addLayout(row_actions)
-
-        separator = QFrame()
-        separator.setFrameShape(QFrame.Shape.HLine)
-        separator.setFrameShadow(QFrame.Shadow.Sunken)
-        action_layout.addWidget(separator)
-
-        row_select = QHBoxLayout()
-        self.select_all_btn = QPushButton("전체 선택")
-        self.select_none_btn = QPushButton("전체 해제")
-        self.select_pending_btn = QPushButton("완료 제외 선택")
-        self.select_all_btn.clicked.connect(lambda: self._bulk_check(True))
-        self.select_none_btn.clicked.connect(lambda: self._bulk_check(False))
-        self.select_pending_btn.clicked.connect(self._select_excluding_completed)
-        for btn in (self.select_all_btn, self.select_none_btn, self.select_pending_btn):
-            btn.setProperty("variant", "chip")
-            btn.setAutoDefault(False)
-            row_select.addWidget(btn)
-
-        row_select.addSpacing(16)
-        self.partition_filter = QLineEdit()
-        self.partition_filter.setPlaceholderText("이름으로 거르기 (예: 20260801)")
-        self.partition_filter.setToolTip(
-            "입력한 문자열이 들어간 파티션만 목록에 보여줍니다. "
-            "선택 상태는 그대로 유지되고, 전체 선택/해제는 보이는 항목에만 적용됩니다."
-        )
-        self.partition_filter.setClearButtonEnabled(True)
-        self.partition_filter.textChanged.connect(self._apply_partition_filter)
-        row_select.addWidget(self.partition_filter, 1)
-        action_layout.addLayout(row_select)
-
-        layout.addWidget(action_group)
-
-        return section
-
-    def _create_partition_group(self) -> QGroupBox:
-        group = QGroupBox("발견된 파티션(체크해서 일부만 실행 가능)")
-        layout = QVBoxLayout(group)
-
-        self.partition_list = QListWidget()
-        self.partition_list.setObjectName("partitionList")
-        self.partition_list.setUniformItemSizes(True)
-        layout.addWidget(self.partition_list)
-
-        info = QHBoxLayout()
-        self.partition_count_label = QLabel("총 0개")
-        self.partition_rows_label = QLabel("총 0 rows")
-        self.partition_selected_label = QLabel("선택 0개")
-        self.partition_count_label.setProperty("role", "fieldTitle")
-        self.partition_selected_label.setProperty("role", "fieldTitle")
-        self.partition_rows_label.setProperty("role", "muted")
-
-        info.addWidget(self.partition_count_label)
-        info.addSpacing(20)
-        info.addWidget(self.partition_selected_label)
-        info.addSpacing(20)
-        info.addWidget(self.partition_rows_label)
-        info.addStretch(1)
-
-        # 색이 아니라 모양으로 구분한다(흑백 화면·색약 환경에서도 읽힌다).
-        legend = QLabel("●  실행 대상        ✓  이미 완료된 것으로 보임(기본 해제)")
-        legend.setProperty("role", "hint")
-        info.addWidget(legend)
-
-        layout.addLayout(info)
-        return group
+        # 배치 크기 칸이 생긴 뒤에 연결한다. 이 슬롯이 그 칸을 켜고 끈다.
+        self.copy_mode_combo.currentIndexChanged.connect(self._on_copy_mode_changed)
+        return [mode_section, batch_section]
 
     # ----------------------------
     # Step 3 widgets
     # ----------------------------
 
     def _create_run_summary_group(self) -> QGroupBox:
-        group = QGroupBox("실행 요약")
-        layout = QGridLayout(group)
+        group, section_layout = build_section("실행 요약")
+        layout = QGridLayout()
+        section_layout.addLayout(layout)
         layout.setHorizontalSpacing(24)
         layout.setVerticalSpacing(4)
         layout.setColumnStretch(0, 1)
@@ -547,8 +376,7 @@ class MigrationWizardDialog(MigrationWizardBase):
             label.setVisible(index < len(items))
 
     def _create_progress_group(self) -> QGroupBox:
-        group = QGroupBox("진행 상황")
-        layout = QVBoxLayout(group)
+        group, layout = build_section("진행 상황")
 
         total_row = QHBoxLayout()
         total_row.addWidget(QLabel("전체:"))
@@ -588,8 +416,7 @@ class MigrationWizardDialog(MigrationWizardBase):
         return group
 
     def _create_log_group(self) -> QGroupBox:
-        group = QGroupBox("실행 로그")
-        layout = QVBoxLayout(group)
+        group, layout = build_section("실행 로그")
         self.log_text = QTextEdit()
         self.log_text.setObjectName("runLog")
         self.log_text.setReadOnly(True)
@@ -602,7 +429,7 @@ class MigrationWizardDialog(MigrationWizardBase):
 
     def _create_run_controls(self) -> QWidget:
         # 한 줄에 '채워진' 버튼은 시작 하나뿐이다. 나머지는 조용히 둔다.
-        w = QWidget()
+        w = build_page()
         layout = QHBoxLayout(w)
         layout.setContentsMargins(0, 0, 0, 0)
 
@@ -1674,9 +1501,6 @@ class MigrationWizardDialog(MigrationWizardBase):
 
     def _bind_ui(self):
         self.pages.currentChanged.connect(lambda _i: self._update_nav_state())
-
-        # 파티션 체크 변경 시 카운트/네비 갱신
-        self.partition_list.itemChanged.connect(self._on_partition_item_changed)
 
         self.pages.setCurrentIndex(0)
         self._guard_last_table_type()

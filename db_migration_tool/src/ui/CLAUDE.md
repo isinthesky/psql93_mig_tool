@@ -23,6 +23,7 @@
   `format_row_count()`(추정치 표기), `PARTITION_DISPLAY_LIMIT`, `build_log_retention_hint()`,
   `build_table_type_group()`('마이그레이션 항목' 박스), 재개 잠금(`_lock_options_for_resume()` / `_unlock_options_for_new_run()`).
 - `widgets/instruments.py`: 두 마법사가 공유하는 계기 위젯 — `StatusLamp`(상태 램프), `StepRail`(단계 표시), `MetricReadout`(속도/ETA 등 수치).
+- `widgets/sections.py`: 마법사의 설정 박스 `build_section()`, 페이지 바탕 `build_page()`, 항목 타일 `OptionTile`.
 
 ## 두 마법사의 공용 코드 규칙
 두 마법사는 같은 3단계 창입니다. 같은 규칙을 창마다 따로 적으면 한쪽만 고쳐져 어긋납니다
@@ -102,9 +103,14 @@ PostgreSQL 소스의 행 수는 플래너 통계 기반 **추정치**입니다. 
 - 실행 페이지의 버튼 활성화는 각 핸들러가 아니라 `_set_run_state()` 한 곳에서만 정합니다.
 
 ## 범위 페이지 묶음 규칙
-- 범위 페이지의 박스는 **같은 층에 나란히** 둡니다(항목 → 실행 옵션 → 날짜 범위 → 탐색 → 목록). 박스 안에 박스를 넣지 않습니다.
-- 무엇을 옮길지 고르는 항목 체크박스는 `build_table_type_group()`의 '마이그레이션 항목' 박스에만 둡니다.
-  에러 처리·배치 크기 같은 실행 옵션과 한 박스에 두면 서로 다른 선택으로 보이지 않아 놓칩니다.
+- **설정 한 종류가 박스 하나입니다.** 순서는 항목 → 에러 처리·COPY 모드·배치 크기(한 줄에 나란히) → 날짜 범위 → 파티션 찾기 → 파티션 선택.
+  한 박스에 여러 설정을 줄로 이어 두면 서로 다른 선택으로 보이지 않아 놓칩니다. 박스 안에 박스를 넣지 않습니다.
+- 마법사의 박스는 `widgets/sections.py`의 `build_section()`으로, 페이지 바탕은 `build_page()`로 만듭니다.
+  맨 `QGroupBox`·`QWidget`을 쓰면 qdarkstyle 바탕색이 칠해져 박스 안팎이 구분되지 않습니다.
+- 두 마법사의 범위 페이지는 `MigrationWizardBase._build_page_scope()` 하나입니다. 창마다 더 있는 설정은
+  `_create_extra_setting_sections()`로 냅니다. 위젯을 만들고 초기값을 넣은 **뒤에** 시그널을 연결합니다.
+- 항목은 `OptionTile`입니다(칸 전체가 눌림). 마지막 남은 항목은 비활성이어도 선택된 모양을 유지하고(`set_pinned`),
+  재개 잠금 중에는 강조하지 않고 `resume_lock_notice`를 띄웁니다 — 재개의 실행 대상은 이 체크가 아니라 원래 계획입니다.
 - 확인: `tests/ui/dialogs/test_scope_page_grouping.py`.
 
 ## 창 크기 규칙

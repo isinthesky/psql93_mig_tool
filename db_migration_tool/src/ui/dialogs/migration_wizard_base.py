@@ -18,11 +18,11 @@ DB 마법사(`MigrationWizardDialog`)와 파일 아카이브 마법사(`FileArch
 (`HistoryManager`, `CopyMigrationWorker` 등)을 바꿔 끼운다.
 
 쓰는 쪽이 정하는 것
-- 클래스 상수: `CLOSE_BLOCKED_TEXT`, 필요하면 `ACTIVE_RUN_STATES`
+- 클래스 상수: `CLOSE_BLOCKED_TEXT`, `CHECK_COMPLETED_TEXT`, 필요하면 `ACTIVE_RUN_STATES`
 - 위젯·상태: 아래 클래스 본문의 형 선언
 - 메서드: `_update_step_ui()`, `_update_nav_state()`, `_set_run_state(state)`,
-  `_create_scope_section()`, `_create_partition_group()`, `_source_label()`, `_target_label()`,
-  `_table_type_tooltip(table_type)`, 그리고 PartitionListMixin·ScanHostMixin이 요구하는 것
+  `_source_label()`, `_target_label()`, `_table_type_tooltip(table_type)`,
+  `_create_extra_setting_sections()`(창마다 더 있는 실행 설정 박스), 그리고 PartitionListMixin·ScanHostMixin이 요구하는 것
 """
 
 from __future__ import annotations
@@ -33,13 +33,15 @@ from datetime import date, datetime, timedelta
 from PySide6.QtCore import QDate, QTimer
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
-    QCheckBox,
+    QButtonGroup,
     QDateEdit,
     QDialog,
     QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QListWidget,
     QMessageBox,
     QPushButton,
     QRadioButton,
@@ -53,9 +55,9 @@ from src.core.base_migration_worker import BaseMigrationWorker
 from src.core.table_types import TableType
 from src.models.history import ERROR_STRATEGIES, CheckpointManager, MigrationHistoryItem
 from src.ui.dialogs.partition_list import PartitionListMixin
-from src.ui.dialogs.scan_host import ScanHostMixin
+from src.ui.dialogs.scan_host import ScanHostMixin, build_table_type_group
 from src.ui.theme import TEXT_MUTED, log_color
-from src.ui.widgets import StatusLamp
+from src.ui.widgets import OptionTile, StatusLamp, build_page, build_section
 from src.utils.enhanced_logger import log_emitter
 
 
@@ -70,6 +72,8 @@ class MigrationWizardBase(PartitionListMixin, ScanHostMixin, QDialog):
     CLOSE_BLOCKED_TEXT = ""
     # 창을 닫을 수 없는 실행 상태. 일시정지를 지원하는 창은 "paused"를 더한다.
     ACTIVE_RUN_STATES: tuple[str, ...] = ("running",)
+    # 대상 확인 버튼의 글.
+    CHECK_COMPLETED_TEXT = "완료여부 확인"
 
     # 쓰는 쪽이 만든다. 값 없이 형만 적어 둔다.
     pages: QStackedWidget
@@ -78,11 +82,12 @@ class MigrationWizardBase(PartitionListMixin, ScanHostMixin, QDialog):
     target_lamp: StatusLamp
     connection_hint: QLabel
     incomplete_group: QGroupBox
-    table_type_checkboxes: dict[TableType, QCheckBox]
+    table_type_checkboxes: dict[TableType, OptionTile]
     stop_on_error_radio: QRadioButton
     skip_on_error_radio: QRadioButton
     start_date_edit: QDateEdit
     end_date_edit: QDateEdit
+    preset_buttons: list[QPushButton]
     discover_btn: QPushButton
     check_completed_btn: QPushButton
     discover_status: QLabel
@@ -94,6 +99,11 @@ class MigrationWizardBase(PartitionListMixin, ScanHostMixin, QDialog):
     worker: BaseMigrationWorker | None
     _frozen_selection: list[str]
 
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        # theme.py가 이 이름으로 마법사 안의 라벨·페이지 바탕을 정한다.
+        self.setProperty("role", "wizard")
+
     # ── 쓰는 쪽에서 구현 ─────────────────────────────────────
     def _update_step_ui(self) -> None:
         raise NotImplementedError
@@ -104,16 +114,19 @@ class MigrationWizardBase(PartitionListMixin, ScanHostMixin, QDialog):
     def _set_run_state(self, state: str, detail: str = "") -> None:
         raise NotImplementedError
 
-    def _create_scope_section(self) -> QWidget:
-        raise NotImplementedError
-
-    def _create_partition_group(self) -> QWidget:
-        raise NotImplementedError
-
     def _source_label(self) -> str:
         raise NotImplementedError
 
     def _target_label(self) -> str:
+        raise NotImplementedError
+
+    def _on_table_type_changed(self, _state: int) -> None:
+        raise NotImplementedError
+
+    def discover_partitions(self) -> None:
+        raise NotImplementedError
+
+    def check_target_completed(self) -> None:
         raise NotImplementedError
 
     def _table_type_tooltip(self, table_type: TableType) -> str:
@@ -140,14 +153,192 @@ class MigrationWizardBase(PartitionListMixin, ScanHostMixin, QDialog):
         layout.addStretch(1)
         return rail
 
+    # 2단계 범위 페이지. 설정 한 종류가 박스 하나이고, 박스는 모두 같은 층에 둔다.
+    # 각 박스는 위젯을 만들고 초기값을 넣은 **뒤에** 시그널을 연결한다. 먼저 연결하면 초기값을
+    # 넣는 순간 아직 없는 위젯(이동 버튼 등)을 쓰는 슬롯이 불린다.
     def _build_page_scope(self) -> QWidget:
-        page = QWidget()
+        page = build_page()
         layout = QVBoxLayout(page)
+        layout.setSpacing(8)
 
-        layout.addWidget(self._create_scope_section())
-        layout.addWidget(self._create_partition_group(), 1)
+        self.resume_lock_notice = QLabel(
+            "이어서 진행 중입니다. 실행 대상은 원래 작업의 미완료 파티션으로 고정되어 있고, "
+            "아래 항목·파티션 선택은 쓰이지 않습니다."
+        )
+        self.resume_lock_notice.setProperty("role", "lampText")
+        self.resume_lock_notice.setProperty("state", "busy")
+        self.resume_lock_notice.setWordWrap(True)
+        self.resume_lock_notice.setVisible(False)
+        layout.addWidget(self.resume_lock_notice)
 
+        items_section, self.table_type_checkboxes = build_table_type_group(
+            self._on_table_type_changed, tooltip_for=self._table_type_tooltip
+        )
+        layout.addWidget(items_section)
+
+        settings_row = QHBoxLayout()
+        settings_row.setSpacing(8)
+        settings_row.addWidget(self._create_error_section(), 1)
+        for section in self._create_extra_setting_sections():
+            settings_row.addWidget(section, 1)
+        layout.addLayout(settings_row)
+
+        layout.addWidget(self._create_date_section())
+        layout.addWidget(self._create_discovery_section())
+        layout.addWidget(self._create_partition_section(), 1)
         return page
+
+    def _create_extra_setting_sections(self) -> list[QGroupBox]:
+        """'에러 처리' 옆에 나란히 둘 실행 설정 박스. 창마다 다르면 재정의한다."""
+        return []
+
+    def _create_error_section(self) -> QGroupBox:
+        section, layout = build_section("에러 처리", "파티션 이관 중 오류가 났을 때")
+        self.stop_on_error_radio = QRadioButton("중단")
+        self.stop_on_error_radio.setToolTip("오류가 발생하면 작업을 중단합니다.")
+        self.stop_on_error_radio.setChecked(True)
+        self.skip_on_error_radio = QRadioButton("건너뛰기(파티션 단위)")
+        self.skip_on_error_radio.setToolTip(
+            "오류가 난 파티션은 건너뛰고 다음 파티션을 계속 처리합니다."
+        )
+        group = QButtonGroup(self)
+        row = QHBoxLayout()
+        for radio in (self.stop_on_error_radio, self.skip_on_error_radio):
+            group.addButton(radio)
+            radio.toggled.connect(self._on_error_strategy_changed)
+            row.addWidget(radio)
+        row.addStretch(1)
+        layout.addLayout(row)
+        layout.addStretch(1)
+        return section
+
+    def _create_date_section(self) -> QGroupBox:
+        section, layout = build_section("날짜 범위")
+        section.setToolTip("탐색할 파티션의 날짜 범위를 지정합니다.")
+
+        # 기본은 오늘 하루다. 넓게 잡아 두면 하루치만 옮기려다 날짜를 바꾸지 않았을 때 여러 날
+        # 파티션이 한꺼번에 선택된다. 넓은 범위는 프리셋으로 고른다.
+        today = to_qdate(datetime.now().date())
+        self.start_date_edit = QDateEdit(today)
+        self.start_date_edit.setToolTip("파티션 탐색 시작 날짜를 선택합니다.")
+        self.end_date_edit = QDateEdit(today)
+        self.end_date_edit.setToolTip("파티션 탐색 종료 날짜를 선택합니다.")
+
+        row = QHBoxLayout()
+        for text, edit in (("시작", self.start_date_edit), ("종료", self.end_date_edit)):
+            edit.setCalendarPopup(True)
+            # 날짜가 바뀌면 지금 목록은 무효다. 프리셋 버튼과 재개 모드의 setDate()도
+            # 이 시그널을 타므로 한 곳만 걸면 전부 덮인다.
+            edit.dateChanged.connect(self._on_scan_condition_changed)
+            row.addWidget(QLabel(text))
+            row.addWidget(edit)
+        row.addSpacing(16)
+
+        self.preset_buttons = []
+        for text, days, yesterday in (
+            ("오늘", 0, False),
+            ("어제", 1, True),
+            ("최근 7일", 7, False),
+            ("최근 30일", 30, False),
+        ):
+            btn = QPushButton(text)
+            btn.setProperty("variant", "chip")
+            btn.setAutoDefault(False)
+            btn.setToolTip(f"날짜 범위를 '{text}' 기준으로 빠르게 설정합니다.")
+            btn.clicked.connect(
+                lambda _checked=False, d=days, y=yesterday: self._set_preset_days(d, y)
+            )
+            row.addWidget(btn)
+            self.preset_buttons.append(btn)
+        row.addStretch(1)
+        layout.addLayout(row)
+        return section
+
+    def _create_discovery_section(self) -> QGroupBox:
+        section, layout = build_section("파티션 찾기")
+        self.discover_btn = QPushButton("파티션 찾기")
+        self.discover_btn.setObjectName("primaryAction")
+        self.discover_btn.setToolTip("선택한 항목과 날짜 범위에 해당하는 소스 파티션을 찾습니다.")
+        self.discover_btn.clicked.connect(self.discover_partitions)
+        self.check_completed_btn = QPushButton(self.CHECK_COMPLETED_TEXT)
+        self.check_completed_btn.setToolTip("대상에 이미 데이터가 있는 파티션을 확인합니다.")
+        self.check_completed_btn.clicked.connect(self.check_target_completed)
+        self.check_completed_btn.setEnabled(False)
+
+        row = QHBoxLayout()
+        for btn in (self.discover_btn, self.check_completed_btn):
+            btn.setAutoDefault(False)
+            row.addWidget(btn)
+        self.discover_status = QLabel("날짜/항목을 선택하고 ‘파티션 찾기’를 눌러주세요.")
+        self.discover_status.setProperty("role", "hint")
+        row.addWidget(self.discover_status)
+        row.addStretch(1)
+        layout.addLayout(row)
+        return section
+
+    def _create_partition_section(self) -> QGroupBox:
+        """찾은 파티션 목록과 그 선택 도구. 도구가 다루는 대상과 같은 박스에 둔다."""
+        section, layout = build_section("파티션 선택 (체크한 것만 실행)")
+
+        self.select_all_btn = QPushButton("전체 선택")
+        self.select_all_btn.setToolTip("보이는 파티션을 모두 선택합니다.")
+        self.select_all_btn.clicked.connect(lambda: self._bulk_check(True))
+        self.select_none_btn = QPushButton("전체 해제")
+        self.select_none_btn.setToolTip("보이는 파티션 선택을 모두 해제합니다.")
+        self.select_none_btn.clicked.connect(lambda: self._bulk_check(False))
+        self.select_pending_btn = QPushButton("완료 제외 선택")
+        self.select_pending_btn.setToolTip("완료로 확인된 파티션을 제외하고 선택합니다.")
+        self.select_pending_btn.clicked.connect(self._select_excluding_completed)
+        tools = QHBoxLayout()
+        for btn in (self.select_all_btn, self.select_none_btn, self.select_pending_btn):
+            btn.setProperty("variant", "chip")
+            btn.setAutoDefault(False)
+            tools.addWidget(btn)
+        tools.addSpacing(16)
+
+        self.partition_filter = QLineEdit()
+        self.partition_filter.setPlaceholderText("이름으로 거르기 (예: 2608 = 2026년 8월)")
+        self.partition_filter.setToolTip(
+            "입력한 문자열이 들어간 파티션만 목록에 보여줍니다. "
+            "선택 상태는 그대로 유지되고, 전체 선택/해제는 보이는 항목에만 적용됩니다."
+        )
+        self.partition_filter.setClearButtonEnabled(True)
+        self.partition_filter.textChanged.connect(self._apply_partition_filter)
+        tools.addWidget(self.partition_filter, 1)
+        layout.addLayout(tools)
+
+        self.partition_list = QListWidget()
+        self.partition_list.setObjectName("partitionList")
+        self.partition_list.setUniformItemSizes(True)
+        self.partition_list.itemChanged.connect(self._on_partition_item_changed)
+        layout.addWidget(self.partition_list, 1)
+
+        self.partition_count_label = QLabel("총 0개")
+        self.partition_count_label.setProperty("role", "fieldTitle")
+        self.partition_selected_label = QLabel("선택 0개")
+        self.partition_selected_label.setProperty("role", "fieldTitle")
+        self.partition_rows_label = QLabel("선택 0 rows")
+        self.partition_rows_label.setProperty("role", "muted")
+        info = QHBoxLayout()
+        info.addWidget(self.partition_count_label)
+        info.addSpacing(20)
+        info.addWidget(self.partition_selected_label)
+        info.addSpacing(20)
+        info.addWidget(self.partition_rows_label)
+        info.addStretch(1)
+        # 색이 아니라 모양으로 구분한다(흑백 화면·색약 환경에서도 읽힌다).
+        legend = QLabel("●  실행 대상        ✓  이미 완료된 것으로 보임(기본 해제)")
+        legend.setProperty("role", "hint")
+        info.addWidget(legend)
+        layout.addLayout(info)
+        return section
+
+    def _show_resume_lock(self, locked: bool) -> None:
+        """재개 잠금을 화면에 드러낸다(잠그고 푸는 것은 ScanHostMixin이 한다)."""
+        self.resume_lock_notice.setVisible(locked)
+        if locked:
+            for tile in self.table_type_checkboxes.values():
+                tile.set_pinned(False)
 
     # ── 이동 ───────────────────────────────────────────────
     def go_back(self) -> None:
@@ -259,6 +450,7 @@ class MigrationWizardBase(PartitionListMixin, ScanHostMixin, QDialog):
             lock = only_one and cb.isChecked()
             # 재개 모드에서는 범위가 잠겨 있다(ScanHostMixin._lock_options_for_resume).
             cb.setEnabled(not lock and not self.resume_mode)
+            cb.set_pinned(lock and not self.resume_mode)
             cb.setToolTip(
                 "최소 1개 항목은 선택되어 있어야 합니다."
                 if lock

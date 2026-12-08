@@ -31,11 +31,17 @@ SURFACE_WELL = "#0f172a"  # 입력/로그처럼 파인 면
 BORDER = "#334155"
 BORDER_STRONG = "#475569"
 FOCUS = "#93c5fd"
+# 설정 박스(섹션). 창 바탕보다 밝아 박스의 안과 밖이 구분된다.
+SECTION = "#1b2740"
+SECTION_BORDER = "#52647f"
+SECTION_BAR = "#8197b8"  # 왼쪽 막대. 선택·실행의 파란색과 겹치지 않게 중립색을 쓴다
+TILE_SELECTED = "#1c3566"
 
 # 글자
 TEXT = "#f3f6fb"
 TEXT_STRONG = "#f8fafc"
 TEXT_MUTED = "#94a3b8"  # 모든 보조 설명문은 이 값 하나만 쓴다
+TEXT_DISABLED = "#64748b"  # 켜진 상태의 글자가 이미 TEXT_MUTED인 위젯의 꺼진 글자색
 TEXT_DANGER = "#fca5a5"  # 어두운 바탕에서 읽히는 경고 글자색
 
 # 램프 (의미 고정 — 다른 뜻으로 재사용 금지)
@@ -63,6 +69,7 @@ FONT_MONO = '"Cascadia Mono", Consolas, "D2Coding", monospace'
 SIZE_XS = 11
 SIZE_SM = 12
 SIZE_MD = 13
+SIZE_SECTION = 14
 SIZE_LG = 15
 SIZE_XL = 20
 
@@ -103,9 +110,14 @@ _TOKENS = {
     "border": BORDER,
     "border_strong": BORDER_STRONG,
     "focus": FOCUS,
+    "section": SECTION,
+    "section_border": SECTION_BORDER,
+    "section_bar": SECTION_BAR,
+    "tile_selected": TILE_SELECTED,
     "text": TEXT,
     "text_strong": TEXT_STRONG,
     "muted": TEXT_MUTED,
+    "text_disabled": TEXT_DISABLED,
     "lamp_idle": LAMP_IDLE,
     "lamp_busy": LAMP_BUSY,
     "lamp_ok": LAMP_OK,
@@ -124,6 +136,7 @@ _TOKENS = {
     "xs": SIZE_XS,
     "sm": SIZE_SM,
     "md": SIZE_MD,
+    "section_title": SIZE_SECTION,
     "lg": SIZE_LG,
     "xl": SIZE_XL,
 }
@@ -272,6 +285,15 @@ QPushButton[variant="chip"] {
        날짜 프리셋 같은 짧은 칩이 본 액션만큼 커진다. */
     min-width: 0;
 }
+/* 켜진 칩의 글자가 이미 흐린 색이라, 꺼진 칩은 한 단계 더 흐려야 구분된다 */
+QPushButton[variant="chip"]:disabled {
+    background-color: transparent;
+    color: $text_disabled;
+    border-color: $border;
+    font-weight: 500;
+    padding: 4px 10px;
+    min-width: 0;
+}
 QPushButton[variant="chip"]:hover {
     color: $text_strong;
     border-color: $focus;
@@ -329,6 +351,11 @@ QPushButton#dangerAction:disabled {
     background-color: #243244;
     color: $muted;
     border-color: $border;
+}
+/* id·variant 선택자가 QPushButton:focus 를 이기므로 키보드 포커스 테두리를 따로 적는다 */
+QPushButton[variant="chip"]:focus, QPushButton#primaryAction:focus,
+QPushButton#startButton:focus, QPushButton#cancelAction:focus {
+    border-color: $focus;
 }
 /* 메인 창의 큰 액션 버튼 */
 QPushButton[variant="large"] {
@@ -458,6 +485,76 @@ QScrollArea#pageScroll {
 }
 QScrollArea#pageScroll > QWidget > QWidget {
     background: transparent;
+}
+
+/* ── 마법사 설정 박스 (widgets/sections.py) ─────────────────
+   설정 한 종류 = 박스 하나. 제목은 박스 안쪽 위에 두고 padding-top으로 자리를 잡는다.
+   qdarkstyle은 라벨·라디오에도 바탕색을 칠하므로 박스와 페이지 위에서는 투명하게 한다.
+   (아래 투명 규칙은 role 규칙보다 구체적이다. 바탕 말고 다른 속성을 넣지 않는다.) */
+QWidget[role="page"] {
+    background: transparent;
+}
+QDialog[role="wizard"] QStackedWidget, QDialog[role="wizard"] QScrollArea#pageScroll > QWidget,
+QDialog[role="wizard"] QLabel, QDialog[role="wizard"] QRadioButton,
+QDialog[role="wizard"] QRadioButton:disabled {
+    background: transparent;
+}
+QGroupBox[role="section"] {
+    background-color: $section;
+    border: 1px solid $section_border;
+    border-left: 4px solid $section_bar;
+    border-radius: 6px;
+    /* 굵기가 다른 테두리가 만나는 둥근 모서리는 깨져 보인다. 막대 쪽은 각지게 둔다. */
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    margin: 0;
+    padding: 32px 12px 10px 12px;
+    font-size: ${section_title}px;
+    font-weight: 700;
+}
+QGroupBox[role="section"]::title {
+    subcontrol-origin: border;
+    subcontrol-position: top left;
+    left: 12px;
+    top: 8px;
+    padding: 0;
+    color: $text_strong;
+}
+
+/* 기본 폭은 Windows 배율 125% 이상에서 날짜 끝자리를 자른다 */
+QGroupBox[role="section"] QDateEdit {
+    min-width: 104px;
+}
+QLabel[role="sectionHint"] {
+    color: $muted;
+    font-size: ${sm}px;
+    padding: 0;
+}
+
+/* 항목 타일: 고를 수 있는 것 하나가 칸 하나.
+   선택은 색만이 아니라 체크 표시로도 읽힌다. 비활성은 두 가지다 — 마지막 남은 항목(pinned)은
+   선택된 모양을 유지하고, 재개 잠금은 흐리게 둔다(그때 이 체크는 실행 대상이 아니다). */
+QCheckBox[role="optionTile"] {
+    background-color: $well;
+    border: 1px solid $border_strong;
+    border-radius: 5px;
+    padding: 7px 8px;
+}
+QCheckBox[role="optionTile"]:checked:enabled, QCheckBox[role="optionTile"][pinned="true"] {
+    background-color: $tile_selected;
+    border: 1px solid $accent_border;
+    color: $text_strong;
+}
+QCheckBox[role="optionTile"][pinned="false"]:disabled {
+    color: $text_disabled;
+    border: 1px solid $border;
+}
+/* 선택 규칙(:checked:enabled)과 구체성이 같아야 선택된 타일에서도 포커스 테두리가 보인다 */
+QCheckBox[role="optionTile"]:enabled:hover, QCheckBox[role="optionTile"]:enabled:focus {
+    border: 1px solid $focus;
+}
+QCheckBox[role="optionTile"][pinned="true"]::indicator:checked:disabled {
+    image: url(":/qss_icons/dark/rc/checkbox_checked.png");
 }
 
 /* ── 고정폭으로 읽는 위젯 ──────────────────────────────── */

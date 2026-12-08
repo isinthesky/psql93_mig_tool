@@ -57,7 +57,7 @@ def park_orphan_worker(worker: QThread) -> None:
 
 
 def build_table_type_group(on_changed, tooltip_for=None):
-    """'마이그레이션 항목' 박스와 항목별 체크박스를 만든다.
+    """'마이그레이션 항목' 박스와 항목별 체크 타일을 만든다.
 
     무엇을 옮길지 고르는 선택은 자기 박스를 가진다. 에러 처리·배치 크기 같은 실행 옵션과
     한 박스에 같은 모양의 줄로 두면 서로 다른 선택이라는 것이 보이지 않아 놓친다
@@ -68,25 +68,27 @@ def build_table_type_group(on_changed, tooltip_for=None):
         tooltip_for: 항목별 툴팁을 만드는 함수. 없으면 항목 설명을 쓴다.
 
     Returns:
-        (QGroupBox, {TableType: QCheckBox})
+        (QGroupBox, {TableType: OptionTile})
     """
-    from PySide6.QtWidgets import QCheckBox, QGroupBox, QHBoxLayout
+    from PySide6.QtWidgets import QHBoxLayout
 
     from src.core.table_types import TABLE_TYPE_CONFIG, TableType, get_all_table_types
+    from src.ui.widgets import OptionTile, build_section
 
-    group = QGroupBox("마이그레이션 항목")
+    group, layout = build_section("마이그레이션 항목")
     group.setToolTip("옮길 데이터 종류를 고릅니다. 여러 개를 함께 고를 수 있습니다.")
-    row = QHBoxLayout(group)
+    row = QHBoxLayout()
+    row.setSpacing(8)
+    layout.addLayout(row)
     checkboxes = {}
     for table_type in get_all_table_types():
         config = TABLE_TYPE_CONFIG[table_type]
-        checkbox = QCheckBox(f"{config.display_name} ({table_type.value})")
+        checkbox = OptionTile(f"{config.display_name} ({table_type.value})")
         checkbox.setToolTip(tooltip_for(table_type) if tooltip_for else config.description)
         checkbox.setChecked(table_type == TableType.POINT_HISTORY)
         checkbox.stateChanged.connect(on_changed)
         checkboxes[table_type] = checkbox
-        row.addWidget(checkbox)
-    row.addStretch(1)
+        row.addWidget(checkbox, 1)
     return group, checkboxes
 
 
@@ -229,6 +231,7 @@ class ScanHostMixin:
         """
         for widget in self._resume_lock_widgets():
             widget.setEnabled(False)
+        cast(Any, self)._show_resume_lock(True)
 
     def _unlock_options_for_new_run(self) -> None:
         """재개용 잠금을 되돌린다. `resume_mode`를 False로 바꾼 뒤에 부른다.
@@ -254,6 +257,7 @@ class ScanHostMixin:
         self._sync_scan_buttons()
         # 체크박스는 '마지막 하나' 규칙이 다시 정한다.
         host._guard_last_table_type()
+        host._show_resume_lock(False)
         self._after_resume_unlock()
 
     def _after_resume_unlock(self) -> None:

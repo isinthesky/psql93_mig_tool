@@ -187,7 +187,7 @@ def test_small_first_page_does_not_scroll_because_of_larger_hidden_pages(styled_
     ("factory", "preferred"),
     [
         pytest.param(_make_wizard, QSize(1000, 1200), id="wizard"),
-        pytest.param(_make_archive_dialog, QSize(980, 760), id="archive"),
+        pytest.param(_make_archive_dialog, QSize(980, 900), id="archive"),
     ],
 )
 def test_large_screen_opens_at_preferred_size_without_scrolling(

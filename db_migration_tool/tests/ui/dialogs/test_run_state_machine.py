@@ -186,13 +186,18 @@ class TestWizardNavigation:
         assert date_group.layout().count() == 1
         date_row = date_group.layout().itemAt(0).layout()
         assert date_row.indexOf(wizard.start_date_edit) >= 0
-        assert date_row.indexOf(wizard.preset_today_btn) >= 0
-        assert date_row.indexOf(wizard.preset_30d_btn) >= 0
+        assert [b.text() for b in wizard.preset_buttons] == [
+            "오늘",
+            "어제",
+            "최근 7일",
+            "최근 30일",
+        ]
+        assert all(date_row.indexOf(button) >= 0 for button in wizard.preset_buttons)
 
     def test_run_summary_uses_two_columns(self, wizard):
         wizard._refresh_summary()
 
-        summary_layout = wizard.summary_labels[0].parentWidget().layout()
+        summary_layout = wizard.summary_labels[0].parentWidget().layout().itemAt(0).layout()
         assert len(wizard.summary_labels) == 6
         assert summary_layout.getItemPosition(summary_layout.indexOf(wizard.summary_labels[0]))[
             :2
