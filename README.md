@@ -1,5 +1,25 @@
 # PostgreSQL 날짜별 데이터 테이블 마이그레이션 도구
 
+## Rust 데스크톱 앱
+
+[데스크톱 실행·빌드](desktop/README.md) · [구조 전환 검토와 호환성](desktop/docs/transition.md)
+
+이 브랜치의 개발 대상은 `desktop/`의 Tauri 2 앱입니다. Python·Qt 없이 PostgreSQL 간 COPY와 인증된 v3 파일 내보내기·가져오기를 실행합니다.
+
+```sh
+cd desktop
+cargo run --locked
+```
+
+Rust판은 별도 저장소를 사용하는 시험판입니다. DBMT1 키를 다시 등록하고 접속 비밀번호는 실행할 때 입력하세요. 1.2.12에서 중단한 작업은 기존 앱에서 마쳐야 합니다.
+
+---
+
+## 기존 PySide 앱 (1.2.12)
+
+아래는 기존 앱의 안내입니다. 현재 Python 설치·검증 절차는 [기존 앱 문서](db_migration_tool/CLAUDE.md)를 참고하세요.
+
+
 PostgreSQL 9.3의 날짜별 데이터 테이블을 효율적으로 마이그레이션하는 GUI 도구입니다.
 
 ## 주요 기능

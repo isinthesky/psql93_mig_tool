@@ -1,0 +1,10 @@
+{
+  "name": "db-migration-desktop-ui-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test migration.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
