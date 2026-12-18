@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.89"
 publish = false
 
+[features]
+bms-verification = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

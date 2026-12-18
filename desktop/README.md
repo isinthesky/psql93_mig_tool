@@ -34,7 +34,7 @@ cargo tauri build --bundles nsis -- --locked
 make package-mac
 ```
 
-결과는 `target/release/bundle/nsis/`와 `target/release/bundle/macos/`에 생성됩니다. 시험판은 배포 서명과 공증을 거치지 않았습니다.
+결과는 `target/release/bundle/nsis/`와 `target/release/bundle/macos/`에 생성됩니다. macOS는 로컬 검증용 ad hoc 서명만 합니다. 시험판은 배포 서명과 공증을 거치지 않았습니다.
 
 ## 검증
 
@@ -64,3 +64,5 @@ cargo test --release --locked
 ```
 
 Windows 검증 스크립트의 기본 경로는 `C:\Program Files\PostgreSQL\16\bin`입니다. 필요하면 `-PostgresBin`으로 변경합니다.
+
+현장 검증용 기능은 기본 빌드에서 제외합니다. 별도 실행 조건과 결과는 [NAS 이관 검증](docs/nas-verification.md)에 기록했습니다.

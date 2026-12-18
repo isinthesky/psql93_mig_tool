@@ -144,7 +144,7 @@ fn scan_counts(
 }
 
 fn load(
-    target: &mut Client,
+    target: &mut impl GenericClient,
     p: &Partition,
     columns: &[Column],
     rows: u64,
@@ -178,10 +178,10 @@ fn load(
     Ok(())
 }
 
-enum Transfer {
-    Copy { source: Client, target: Client },
-    Export { source: Client, files: Archive },
-    Import { files: Archive, target: Client },
+enum Transfer<T = Client> {
+    Copy { source: Client, target: T },
+    Export { source: Client, files: Box<Archive> },
+    Import { files: Box<Archive>, target: T },
 }
 
 impl Transfer {
@@ -207,7 +207,10 @@ impl Transfer {
             Route::Export { source, folder } => {
                 let source = connect(source, &secret.source, true, job)?;
                 let files = archive::open(folder, &secret.passphrase, true)?;
-                Ok(Self::Export { source, files })
+                Ok(Self::Export {
+                    source,
+                    files: Box::new(files),
+                })
             }
             Route::Import { folder, target } => {
                 let files = archive::open(folder, &secret.passphrase, false)?;
@@ -220,11 +223,16 @@ impl Transfer {
                     files.verify(p, || job.check())?;
                 }
                 let target = connect(target, &secret.target, false, job)?;
-                Ok(Self::Import { files, target })
+                Ok(Self::Import {
+                    files: Box::new(files),
+                    target,
+                })
             }
         }
     }
+}
 
+impl<T: GenericClient> Transfer<T> {
     fn verify_completed(&mut self, p: &Partition, rows: u64, job: &Job) -> Result<()> {
         let (source, target) = match self {
             Self::Copy { source, target } => (count(source, p)?, count(target, p)?),
@@ -239,8 +247,8 @@ impl Transfer {
     }
 
     fn migrate(&mut self, p: &Partition, job: &Job) -> Result<u64> {
-        enum Destination<'a> {
-            Database(&'a mut Client),
+        enum Destination<'a, D> {
+            Database(&'a mut D),
             Files(&'a mut Archive),
         }
         let (source, dest) = match self {
@@ -281,16 +289,26 @@ pub fn execute(
     run: &mut Run,
     secret: &Secret,
     job: &Job,
-    mut checkpoint: impl FnMut(&mut Run) -> Result<()>,
+    checkpoint: impl FnMut(&mut Run) -> Result<()>,
 ) -> Result<()> {
     let plan = run.plan()?;
+    let mut transfer = Transfer::open(run, secret, &plan, job)?;
+    run_plan(&mut transfer, run, &plan, job, checkpoint)
+}
+
+fn run_plan(
+    transfer: &mut Transfer<impl GenericClient>,
+    run: &mut Run,
+    plan: &[Partition],
+    job: &Job,
+    mut checkpoint: impl FnMut(&mut Run) -> Result<()>,
+) -> Result<()> {
     job.update(|v| {
         v.total = plan.len();
         v.done = run.completed.len();
         v.rows = run.completed.values().sum();
     });
-    let mut transfer = Transfer::open(run, secret, &plan, job)?;
-    for p in &plan {
+    for p in plan {
         if let Some(&rows) = run.completed.get(&p.name()) {
             job.check()?;
             job.update(|v| v.partition = format!("재개 검증 · {}", p.name()));
@@ -304,7 +322,7 @@ pub fn execute(
         }
         job.update(|v| v.partition = name.clone());
         job.check()?;
-        let rows = transfer.migrate(&p, job)?;
+        let rows = transfer.migrate(p, job)?;
         run.completed.insert(name, rows);
         checkpoint(run)?;
         job.update(|v| {
@@ -314,3 +332,6 @@ pub fn execute(
     }
     Ok(())
 }
+
+#[cfg(all(test, feature = "bms-verification"))]
+mod bms_verification;
