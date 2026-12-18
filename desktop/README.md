@@ -36,6 +36,8 @@ make package-mac
 
 결과는 `target/release/bundle/nsis/`와 `target/release/bundle/macos/`에 생성됩니다. macOS는 로컬 검증용 ad hoc 서명만 합니다. 시험판은 배포 서명과 공증을 거치지 않았습니다.
 
+Lyra를 적용할 때는 [난독화 빌드와 검증](docs/protected-build.md)에 따라 별도로 `make package-protected`를 실행합니다. 변환된 코드가 앱에 연결됐는지 확인하고 패키지와 SHA-256 검증 기록을 `target/protected/`에 함께 저장합니다.
+
 ## 검증
 
 `make qa`로 포맷, Clippy, 기본 테스트, 빌드를 실행합니다. PostgreSQL 통합 테스트 네 건은 일반 테스트에서 제외하므로 별도로 실행합니다. 스크립트가 루프백에 일회용 클러스터 두 개를 생성하고 종료 시 정리합니다. 실DB 접속 정보가 필요 없습니다.
