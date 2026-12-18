@@ -149,6 +149,10 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                let package = app.package_info();
+                window.set_title(&format!("{} v{}", package.name, package.version))?;
+            }
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             let store = store::Store::open(&directory.join("migration-v1.sqlite"))?;

@@ -1,6 +1,12 @@
 # DB Migration Tool Rust
 
-PostgreSQL 일별·월별 테이블을 옮기는 Windows 및 macOS용 Tauri 2 시험판입니다. [구조 검토와 기존 앱 차이](docs/transition.md)를 확인한 후 복제한 테스트 DB에서 사용하세요.
+PostgreSQL 일별·월별 테이블을 옮기는 Windows 및 macOS용 Tauri 2 앱입니다. [구조 검토와 기존 앱 차이](docs/transition.md)를 확인한 후 복제한 테스트 DB에서 먼저 검증하세요.
+
+### Windows 2.0.1 설치
+
+LGeTech 라이선스 콘솔의 [프로그램 다운로드](https://license.lgetech.co.kr/lgetech-license/admin/downloads)에서 **DB Migration Tool 2.0.1**을 받습니다. 설치 파일의 SHA-256을 콘솔과 대조하세요. 설치 후 **DB Migration Tool Rust**를 열고 우측 상단 **라이선스**에서 DBMT1 키를 등록합니다.
+
+1.x와 별도로 설치되며 기존 프로필, 라이선스 등록 상태, 이력을 자동으로 가져오지 않습니다. 이전 작업은 시작한 버전에서 완료하세요. 두 앱에서 같은 대상에 동시에 쓰지 마세요.
 
 ![연결 설정 화면 예시. 제한 모드에서는 연결 테스트와 탐색, 기존 작업 재개가 가능합니다.](docs/setup.png)
 
@@ -34,7 +40,7 @@ cargo tauri build --bundles nsis -- --locked
 make package-mac
 ```
 
-결과는 `target/release/bundle/nsis/`와 `target/release/bundle/macos/`에 생성됩니다. macOS는 로컬 검증용 ad hoc 서명만 합니다. 시험판은 배포 서명과 공증을 거치지 않았습니다.
+결과는 `target/release/bundle/nsis/`와 `target/release/bundle/macos/`에 생성됩니다. macOS는 로컬 검증용 ad hoc 서명만 합니다. Windows 배포 서명과 macOS 공증은 적용하지 않았습니다.
 
 Lyra를 적용할 때는 [난독화 빌드와 검증](docs/protected-build.md)에 따라 별도로 `make package-protected`를 실행합니다. 변환된 코드가 앱에 연결됐는지 확인하고 패키지와 SHA-256 검증 기록을 `target/protected/`에 함께 저장합니다.
 

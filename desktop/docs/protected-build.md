@@ -1,4 +1,4 @@
-# Rust 시험판 난독화 빌드
+# Rust 데스크톱 앱 난독화 빌드
 
 일반 빌드와 분리한 선택 작업이다. 앱의 Rust 실행 파일에 [Lyra v0.3.0](https://github.com/hakaioffsec/lyra/releases/tag/v0.3.0)을 적용한다. 정적 HTML·JavaScript, 번들 리소스, 외부 라이브러리 전체를 난독화하는 작업은 범위에서 제외했다. 라이선스의 서명 검증과 기기 바인딩은 기존 [license.rs](../src/license.rs)가 담당한다. 빌드에 고객 키나 서버 자격 증명이 필요하지 않다.
 
@@ -40,7 +40,7 @@ Cargo가 긴 명령행을 `@cargo-argfile`로 전달하면 이 버전의 Lyra가
 
 - 임시 디렉터리 안에서 Cargo 출력과 Lyra의 중간 파일을 관리한다. `cargo fetch --locked` 후 Cargo는 오프라인으로 동작한다. 잠금 파일이 바뀌면 중단한다.
 - `--shuffle-blocks`와 `--constant-blind` 양쪽의 변환 수가 양수여야 한다. 앱 전용 콜백 기록과 링커의 앱 오브젝트 교체 기록을 확인한다. `--opaque-symbols`도 요청하며 실제 함수명 변경 수를 기록한다. [인라인 어셈블리 관련 조건](https://github.com/hakaioffsec/lyra/blob/v0.3.0/src/obfuscator/opaque_symbols.rs#L253-L277) 때문에 이 앱의 양쪽 빌드에서 함수명 변경은 0건이었다. Cargo의 심볼 제거는 별도로 지정한다.
-- `tauri bundle --no-binary-patching`으로 다시 컴파일하지 않고 묶는다. Windows는 설치본에서 추출한 EXE, macOS는 로컬 서명 전 앱의 실행 파일이 Lyra 출력과 같은지 대조한다. Mac은 서명한 뒤 `codesign --verify --strict`를 실행한다. 시험판은 Windows 배포 서명과 Apple Developer ID 서명·공증을 거치지 않았다.
+- `tauri bundle --no-binary-patching`으로 다시 컴파일하지 않고 묶는다. Windows는 설치본에서 추출한 EXE, macOS는 로컬 서명 전 앱의 실행 파일이 Lyra 출력과 같은지 대조한다. Mac은 서명한 뒤 `codesign --verify --strict`를 실행한다. Windows 배포 서명과 Apple Developer ID 서명·공증은 적용하지 않았다.
 - 성공 시 `target/protected/<패키지 SHA-256>/`에 패키지와 JSON을 함께 게시한다. `lyra_output_sha256`은 Lyra 출력, `packaged_binary_sha256`은 최종 실행 파일, `package_sha256`은 ZIP 또는 NSIS 파일에 해당한다. 검증 실패 시 일반 빌드로 대체하지 않는다. 변환 수와 해시는 빌드마다 달라질 수 있다.
 
 수동 검증은 패키지를 추출해 실행하고 단기 키 등록 후 재시작 시 제한 해제 상태, 격리된 DB 간 복사와 작업 이력, 원본·대상의 정렬된 전체 행 해시를 확인한다. 시험 키는 재배포하지 않는다. 실제 적용 범위와 미검증 항목은 작업 기록에 남긴다. 도구와 SDK는 패키지에 포함하지 않는다. 배포 전 [Lyra 라이선스 예외](https://github.com/hakaioffsec/lyra/blob/v0.3.0/LICENSE-EXCEPTION.md)와 앱 의존성의 조건을 확인한다.
