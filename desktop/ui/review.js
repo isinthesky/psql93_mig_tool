@@ -87,6 +87,8 @@ export function review(plan, confirm) {
 export function progress(data) {
   const phases = { scan: "파티션 탐색 중", run: "데이터 이관 중", stopping: "작업 중지 중" };
   $("#phase").textContent = phases[data.phase];
+  // 램프: 데이터 이관은 정상(초록), 탐색과 중지 처리는 확인 중(주황)
+  $("#phase").dataset.state = data.phase === "run" ? "ok" : "busy";
   $("#partition").textContent = data.partition;
   if (data.phase !== "stopping") {
     const scanning = data.phase === "scan";
@@ -120,6 +122,7 @@ function updateTransfer(data) {
 
 export function finish(run) {
   $("#phase").textContent = run ? "작업 " + states[run.status] : "작업 종료";
+  $("#phase").dataset.state = { completed: "ok", running: "ok", stopped: "busy", failed: "error" }[run?.status] || "";
   $("#run-info").textContent = run?.message || "작업 이력에서 결과를 확인하세요.";
   $("#partition").textContent = "";
   if (run) {

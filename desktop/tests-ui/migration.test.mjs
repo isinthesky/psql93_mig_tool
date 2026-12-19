@@ -332,3 +332,41 @@ test("체크포인트가 모두 있어도 실패한 작업은 다시 검증하�
   await page.locator("#stop").waitFor();
   assert.equal(resumed, "failed");
 });
+
+test("상태 램프는 대기·확인 중·정상·오류를 고정된 색으로 구분한다", async t => {
+  const lamps = { idle: "rgb(100, 116, 139)", busy: "rgb(245, 158, 11)", ok: "rgb(34, 197, 94)", error: "rgb(220, 38, 38)" };
+  const runOf = status => ({
+    id: status, status, profile, scope, selected: [first], completed: status === "completed" ? { [first]: 0 } : {},
+    bytes: 0, elapsed: 1, message: "", updated: "2026-07-13T00:00:00Z",
+  });
+  const state = { profiles: [profile], history: ["completed", "stopped", "failed"].map(runOf) };
+  let release;
+  const page = await openApp(t, state, {
+    test_connection: args => args.endpoint.database === "old"
+      ? new Promise(resolve => { release = () => resolve("PostgreSQL 9.3"); })
+      : Promise.reject("DB 인증에 실패했습니다."),
+  });
+  const lamp = selector => page.locator(selector).first()
+    .evaluate(node => getComputedStyle(node, "::before").backgroundColor);
+  await page.click("#profiles button.load");
+  assert.equal(await lamp("#source .test-status"), lamps.idle);
+  await page.uncheck("#target input[name=tls]");
+  assert.equal(await lamp("#target .test-status"), lamps.busy);
+  await page.check("#target input[name=tls]");
+  await page.click("#source button.test");
+  await page.waitForFunction(() => document.querySelector("#source .test-status").dataset.state === "busy");
+  assert.equal(await lamp("#source .test-status"), lamps.busy);
+  release();
+  await page.waitForFunction(() => document.querySelector("#source .test-status").dataset.state === "ok");
+  assert.equal(await lamp("#source .test-status"), lamps.ok);
+  await page.click("#target button.test");
+  await page.waitForFunction(() => document.querySelector("#target .test-status").dataset.state === "error");
+  assert.equal(await lamp("#target .test-status"), lamps.error);
+  await page.click("#history-tab");
+  assert.equal(await lamp(".state.completed"), lamps.ok);
+  assert.equal(await lamp(".state.stopped"), lamps.busy);
+  assert.equal(await lamp(".state.failed"), lamps.error);
+  const running = await openApp(t, { profiles: [profile], active: progress });
+  await running.waitForFunction(() => document.querySelector("#phase").dataset.state === "ok");
+  assert.equal(await running.locator("#phase").evaluate(node => getComputedStyle(node, "::before").backgroundColor), lamps.ok);
+});

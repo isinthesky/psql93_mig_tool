@@ -146,7 +146,7 @@ export function setupConnections(perform, invalidate) {
       perform(async () => {
         const status = $(".test-status", section);
         status.textContent = "연결 확인 중…";
-        status.dataset.state = "";
+        status.dataset.state = "busy";
         try {
           const result = await invoke("test_connection", { endpoint: endpoint(side), password: field(side, "password").value });
           status.textContent = result;

@@ -19,7 +19,7 @@ p-stack의 architect·arena로 두 독립 설계안을 비교했다. 두 안 모
 | 책임 | 기존 구현 | Rust 구현과 소유권 |
 |---|---|---|
 | 앱 시작, IPC, 트레이 | PySide 메인 창과 워커 등록부 | [main.rs](../src/main.rs)가 명령을 노출하고 단일 인스턴스와 종료를 제어한다. 작업 중 종료는 거부하고 창을 다시 표시한다. |
-| 화면 | Qt 마법사와 다이얼로그 | [ui/](../ui/)는 입력, 탐색 결과 체크박스, 진행 표시만 소유한다. 비밀값은 저장용 DTO와 분리한다. |
+| 화면 | Qt 마법사와 다이얼로그 | [ui/](../ui/)는 입력, 탐색 결과 체크박스, 진행 표시만 소유한다. 비밀값은 저장용 DTO와 분리한다. 색·서체·설정 박스·상태 램프는 기존 앱의 [theme.py](../../db_migration_tool/src/ui/theme.py) 토큰을 [app.css](../ui/app.css)에 옮겨 쓴다. 램프 색은 대기·확인 중·정상·오류 네 가지로 고정하고 [화면 테스트](../tests-ui/migration.test.mjs)가 계산된 색을 검사한다. |
 | 실행 계획 | Profile·HistoryManager | [domain.rs](../src/domain.rs)의 세 경로와 일·월 파티션 타입, [session.rs](../src/session.rs)의 마지막 탐색 결과가 기준이다. 신규 실행은 탐색 ID와 정확히 일치하는 선택만 받는다. 재개는 이력 ID와 비밀값만 받는다. |
 | 실행과 취소 | QThread, COPY 큐 | [transfer.rs](../src/transfer.rs)의 작업 스레드가 연결을 소유한다. [job.rs](../src/job.rs)는 중지 플래그, 진척도와 각 연결의 쿼리 취소 토큰을 가진다. |
 | 대상 스키마 | TableCreator | [schema.rs](../src/schema.rs)가 고정 열 목록과 허용된 타입을 검증한다. 사용자 입력이나 manifest의 임의 SQL을 실행하지 않는다. 새 부모와 자식의 DDL, 메타데이터, 적재는 같은 대상 트랜잭션에 속한다. |
