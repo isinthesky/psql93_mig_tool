@@ -85,6 +85,11 @@ async function refresh() {
   overview = await invoke("overview");
   displayLicense(overview.license);
   renderProfiles(overview.profiles, displaySetup, deleteProfile);
+  const unreadable = overview.unreadable || 0;
+  $("#unreadable").hidden = !unreadable;
+  $("#unreadable").textContent = unreadable
+    ? `저장된 프로필·이력 ${unreadable}건을 읽을 수 없어 목록에서 제외했습니다. 해당 작업은 재개할 수 없으니 대상 데이터를 직접 확인하세요.`
+    : "";
   history(overview.history, run => review(run, secret => launch("resume", { id: run.id, secret })));
 }
 

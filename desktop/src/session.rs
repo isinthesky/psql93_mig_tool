@@ -43,6 +43,7 @@ pub struct Overview {
     profiles: Vec<Profile>,
     history: Vec<Run>,
     active: Option<Progress>,
+    unreadable: usize,
 }
 
 pub fn message(err: anyhow::Error) -> String {
@@ -79,6 +80,7 @@ impl Session {
             profiles: self.store.profiles()?,
             history: self.store.history()?,
             active: self.progress(),
+            unreadable: self.store.unreadable()?,
         })
     }
 
