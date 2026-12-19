@@ -36,6 +36,8 @@
   --danger-border: #ef4444;
   --mono: "Cascadia Mono", Consolas, "D2Coding", "SFMono-Regular", Menlo, monospace;
   --gutter: clamp(14px, 2vw, 28px);
+  /* 박스 사이 간격은 가로·세로 모두 이 값 하나. 줄이 바뀌어도 박스 모서리가 같은 세로선에 걸린다. */
+  --gap: 10px;
   font: 13px/1.5 "Malgun Gothic", "Segoe UI", "Apple SD Gothic Neo", sans-serif;
   color: var(--ink);
   background: var(--surface);
@@ -167,13 +169,14 @@ main { width: 100%; }
   background: var(--section); border: 1px solid var(--section-border); border-left: 4px solid var(--section-bar);
   border-radius: 0 6px 6px 0; padding: 10px 12px 12px;
 }
-.settings > label, legend, .box h2, .endpoints h2 { font-size: 14px; font-weight: 700; color: var(--strong); }
+.settings > label, legend, .box > h2, .endpoints h2 { font-size: 14px; font-weight: 700; color: var(--strong); }
 /* legend는 기본으로 테두리 위에 걸친다. 박스 안쪽 제목 자리에 두려고 띄운다. */
 fieldset > legend { float: left; width: 100%; margin-bottom: 8px; }
 fieldset > legend + * { clear: both; }
-.settings { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; margin-bottom: 12px; }
+/* 위 줄(프로필 이름·이관 방식)과 아래 줄(원본·대상)이 같은 2열 격자를 쓴다. */
+.settings, .endpoints { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--gap); }
+.settings { margin-bottom: var(--gap); }
 .settings > label input { margin-top: 8px; }
-.mode { min-width: max-content; }
 .switch { display: flex; }
 .switch label { flex: 1; position: relative; cursor: pointer; }
 .switch span { display: grid; place-items: center; height: 32px; padding-inline: 12px; white-space: nowrap; color: #dbeafe; background: #1f2937; border: 1px solid var(--border); font-weight: 600; }
@@ -183,19 +186,21 @@ fieldset > legend + * { clear: both; }
 .switch input { position: absolute; opacity: 0; width: 1px; }
 .switch input:checked + span { background: var(--accent); color: #fff; border-color: var(--accent-border); }
 .switch input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
-.endpoints { display: grid; position: relative; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 28px; }
+/* 연결 상태 레일은 박스 맨 아래에 붙여, 나란한 두 박스에서 같은 높이에 온다. */
+.endpoints section { display: flex; flex-direction: column; }
+.endpoints section > .test-status { margin-top: auto; }
+.endpoints .check { margin-bottom: 10px; }
 .endpoints section > .row:first-child { padding-bottom: 8px; border-bottom: 1px solid var(--section-border); }
 .badge { color: var(--section-bar); width: 20px; height: 20px; }
 #archive.import { order: -1; }
 .test { height: 28px; padding-inline: 10px; }
-.transfer { position: absolute; z-index: 1; left: 50%; top: 50%; width: 24px; height: 24px; transform: translate(-50%,-50%); color: var(--section-bar); }
 .host, .credentials { display: grid; grid-template-columns: minmax(0,1fr) 95px; gap: 10px; }
 .credentials { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .endpoints section > label, .host, .credentials { margin-top: 10px; }
-.endpoints .check { display: flex; font-weight: 500; gap: 8px; }
+.endpoints .check { display: flex; font-weight: 500; gap: 8px; margin-top: 10px; }
 /* 연결 상태 레일: 램프 + 글자. 박스 맨 아래에서 항상 같은 자리에 있다. */
 .test-status {
-  display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 32px; padding: 5px 10px;
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 5px 10px;
   background: var(--rail); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; color: var(--muted);
 }
 .test-status[data-state="ok"] { color: var(--text-ok); }
@@ -213,14 +218,22 @@ footer button { height: 34px; padding-inline: 14px; min-width: 96px; }
 .route strong { font-size: 13px; margin-right: 8px; color: var(--strong); }
 .route span { font: 12px var(--mono); color: #dbeafe; }
 .route svg { color: var(--section-bar); }
-#scope fieldset, .box { margin-top: 12px; }
+#scope fieldset, .box { margin-top: var(--gap); }
+.box > h2 { margin-bottom: 8px; }
 #scope .row { flex-wrap: wrap; }
-#kinds label { flex: 1; min-width: max-content; background: var(--well); border: 1px solid var(--border-strong); border-radius: 5px; padding: 7px 8px; cursor: pointer; font-weight: 600; }
+/* 항목 타일은 같은 폭의 격자 칸. 이름이 길면 칸 안에서 줄을 바꾸고, 같은 줄의 칸은 높이를 맞춘다. */
+#kinds .row { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 8px; align-items: stretch; }
+#kinds label { display: grid; grid-template-columns: auto minmax(0,1fr); column-gap: 8px; align-items: start; min-width: 0; background: var(--well); border: 1px solid var(--border-strong); border-radius: 5px; padding: 7px 8px; cursor: pointer; font-weight: 600; }
 #kinds label:hover { border-color: var(--focus); }
 #kinds label:has(:checked) { color: var(--strong); border-color: var(--accent-border); background: var(--tile); }
-#kinds small { font-weight: 400; font-size: 12px; color: var(--muted); }
+#kinds label input { margin-top: 2px; }
+#kinds strong { display: block; font-weight: 600; }
+#kinds small { display: block; margin-top: 2px; font: 11px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field-label { color: #e5edf7; font-weight: 600; }
 #kinds p { font-size: 12px; margin-top: 7px; }
 #dates input { width: 140px; }
+/* 빠른 선택 버튼은 한 묶음으로 줄을 바꾼다. 하나만 떨어져 각이 틀어지지 않게 한다. */
+.presets { display: flex; gap: 6px; }
 #dates button:not(.primary) { background: transparent; color: var(--muted); border-color: var(--border); border-radius: 4px; height: 28px; padding-inline: 10px; font-weight: 500; }
 #dates button:not(.primary):hover:not(:disabled) { color: var(--strong); border-color: var(--focus); }
 #filter { width: min(180px, 46%); height: 28px; margin-left: auto; }
@@ -288,7 +301,6 @@ details ul { padding: 8px 0 0; max-height: 135px; overflow: auto; list-style: no
 #safety { color: var(--text-busy); }
 
 @media (max-width: 1030px) {
-  .endpoints { gap: 24px; }
   .credentials { grid-template-columns: 1fr; gap: 10px; }
   .switch span { padding-inline: 9px; }
   .hint { display: none; }
@@ -303,12 +315,13 @@ details ul { padding: 8px 0 0; max-height: 135px; overflow: auto; list-style: no
   .switch span { padding-inline: 7px; }
   #steps li:not(:last-child)::after { width: 12px; margin: 0 6px 0 0; }
   #history-list article { gap: 9px; }
+  #kinds .row { grid-template-columns: repeat(3, minmax(0,1fr)); }
 }
 @media (max-width: 800px) {
-  .settings { grid-template-columns: 1fr; }
-  .endpoints { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .settings, .endpoints { grid-template-columns: minmax(0,1fr); }
+  #kinds .row { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .credentials { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .transfer, .product { display: none; }
+  .product { display: none; }
   .title-row { flex-wrap: wrap; }
   h1 { font-size: 17px; }
   .row { gap: 7px; }

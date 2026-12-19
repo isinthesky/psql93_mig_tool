@@ -3,7 +3,7 @@ import { clearSecrets, loadProfile, profile, renderProfiles, route, saveProfile,
 import { readScope, resetScope, selection, setRestricted, setScan, validScope } from "./scope.js";
 import { finish, history, progress, review } from "./review.js";
 
-const titles = { setup: "연결 설정", scope: "범위 선택", execution: "작업 진행", history: "작업 이력" };
+const titles = { setup: "연결 설정", scope: "범위/파티션 선택", execution: "작업 진행", history: "작업 이력" };
 let overview;
 let busy = false;
 let monitor = null;

@@ -50,7 +50,7 @@ export function review(plan, confirm) {
   $("details", dialog).open = false;
   const list = document.createDocumentFragment();
   for (const name of selected) {
-    const result = Object.hasOwn(completed, name) ? ` · 완료 ${number(completed[name])}행` : "";
+    const result = Object.hasOwn(completed, name) ? ` · 완료 ${number(completed[name])} rows` : "";
     list.append(element("li", name + result));
   }
   $("ul", dialog).replaceChildren(list);
@@ -92,7 +92,7 @@ export function progress(data) {
   $("#partition").textContent = data.partition;
   if (data.phase !== "stopping") {
     const scanning = data.phase === "scan";
-    $("#row-caption").textContent = scanning ? "조회한 행" : "반영한 행";
+    $("#row-caption").textContent = scanning ? "조회 rows" : "반영 rows";
     $("#rate").parentElement.hidden = scanning;
     $("#bytes").parentElement.hidden = scanning;
   }

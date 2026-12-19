@@ -1,11 +1,12 @@
 import { $, all, element, notice, number } from "./dom.js";
 
 const tables = [
-  ["PH", "포인트", "일별", "point_history"],
-  ["PS", "초 단위 포인트", "일별", "point_sec_history"],
-  ["TH", "트렌드", "월별", "trend_history"],
-  ["ED", "에너지", "월별", "energy_display"],
-  ["RT", "가동 시간", "월별", "running_time_history"],
+  // 표시 이름은 기존 앱(core/table_types.py display_name)과 같은 영문 도메인 용어를 쓴다.
+  ["PH", "Point History", "일별", "point_history"],
+  ["PS", "Point Sec History", "일별", "point_sec_history"],
+  ["TH", "Trend History", "월별", "trend_history"],
+  ["ED", "Energy Display", "월별", "energy_display"],
+  ["RT", "Running Time History", "월별", "running_time_history"],
 ];
 
 let scan = null;
@@ -54,7 +55,7 @@ function summarize() {
     if (!selected.has(p.name)) return sum;
     return p.rows === null || sum === null ? null : sum + p.rows;
   }, 0);
-  $("#selection").textContent = scan ? `${number(selected.size)} / ${number(scan.partitions.length)}개 선택 · ${rows === null ? "행 수 미상" : number(rows) + "행"}` : "";
+  $("#selection").textContent = scan ? `${number(selected.size)} / ${number(scan.partitions.length)}개 선택 · ${rows === null ? "rows 미상" : number(rows) + " rows"}` : "";
   $("#start").disabled = !selected.size || restricted;
   $("#start").title = restricted ? "라이선스 등록 후 새 작업을 시작할 수 있습니다." : "";
   $("#scan").classList.toggle("primary", !selected.size || restricted);
@@ -125,12 +126,14 @@ export function resetScope() {
 
 for (const [code, title, period, table] of tables) {
   const label = element("label", "", "check");
-  label.title = table;
+  label.title = `${table}_${period === "일별" ? "YYMMDD" : "YYMM"}`;
   const input = element("input");
   input.type = "checkbox";
   input.name = "kind";
   input.value = code;
-  label.append(input, title, element("small", code + " · " + period));
+  const text = element("span");
+  text.append(element("strong", `${title} (${code})`), element("small", `${period} · ${period === "일별" ? "YYMMDD" : "YYMM"}`));
+  label.append(input, text);
   $("#kinds .row").append(label);
 }
 for (const button of all("[data-days]")) button.onclick = () => preset(Number(button.dataset.days));

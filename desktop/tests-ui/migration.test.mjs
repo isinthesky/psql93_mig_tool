@@ -301,7 +301,7 @@ test("페이지와 검색 결과를 오가도 선택 항목과 합계가 유지�
   await page.fill("#filter", "2601");
   await page.check("#all");
   await page.fill("#filter", "");
-  assert.match(await page.textContent("#selection"), /32\s*\/\s*101개 선택.*32행/);
+  assert.match(await page.textContent("#selection"), /32\s*\/\s*101개 선택.*32 rows/);
   await page.click("#start");
   await page.click("#review summary");
   assert.equal(await page.locator("#review li").count(), 32);

@@ -40,8 +40,8 @@
       <div class="title-row">
         <h1 tabindex="-1">연결 설정</h1>
         <ol id="steps" aria-label="작업 순서">
-          <li aria-current="step">연결</li>
-          <li>범위 선택</li>
+          <li aria-current="step">연결 확인</li>
+          <li>범위/파티션 선택</li>
           <li>실행</li>
         </ol>
       </div>
@@ -68,7 +68,6 @@
             </div>
             <div class="endpoints">
               <section id="source" aria-label="원본 데이터베이스"></section>
-              <i data-icon="next" class="transfer"></i>
               <section id="target" aria-label="대상 데이터베이스"></section>
               <section id="archive" hidden>
                 <div class="row">
@@ -93,32 +92,41 @@
           <footer>
             <button id="save"><i data-icon="save"></i>프로필 저장</button>
             <span class="hint">비밀번호와 아카이브 암호는 저장하지 않습니다.</span>
-            <button class="primary push" id="next">범위 선택<i data-icon="next"></i></button>
+            <button class="primary push" id="next">범위/파티션 선택<i data-icon="next"></i></button>
           </footer>
         </section>
         <section class="page" id="scope" hidden>
           <div class="scroller">
             <div class="route" id="scope-route"></div>
             <fieldset id="kinds">
-              <legend>이관 항목</legend>
+              <legend>마이그레이션 항목</legend>
               <div class="row"></div>
               <p>월별 항목은 선택한 날짜가 포함된 달 전체를 이관합니다.</p>
             </fieldset>
             <fieldset id="dates">
-              <legend>조회 기간</legend>
+              <legend>날짜 범위</legend>
               <div class="row">
+                <span class="field-label">시작</span>
                 <input type="date" aria-label="시작일" required id="start-date" min="2000-01-01" max="2099-12-31">
-                <span>–</span>
+                <span class="field-label">종료</span>
                 <input type="date" aria-label="종료일" required id="end-date" min="2000-01-01" max="2099-12-31">
-                <button data-days="1">오늘</button>
-                <button data-days="7">최근 7일</button>
-                <button data-days="30">최근 30일</button>
-                <button id="scan" class="primary push"><i data-icon="search"></i>파티션 찾기</button>
+                <span class="presets">
+                  <button data-days="1">오늘</button>
+                  <button data-days="7">최근 7일</button>
+                  <button data-days="30">최근 30일</button>
+                </span>
               </div>
             </fieldset>
             <section class="box">
+              <h2>파티션 찾기</h2>
+              <div class="row">
+                <button id="scan" class="primary"><i data-icon="search"></i>파티션 찾기</button>
+                <span class="hint">날짜와 항목을 정한 뒤 누르면 원본의 파티션과 rows를 확인합니다.</span>
+              </div>
+            </section>
+            <section class="box">
             <div class="row partition-header">
-              <h2>파티션</h2>
+              <h2>파티션 선택 (체크한 것만 실행)</h2>
               <span id="count"></span>
               <div class="row" id="pager" hidden>
                 <button class="icon-only" id="prev-page" aria-label="이전 페이지"><i data-icon="back"></i></button>
@@ -129,7 +137,7 @@
             </div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th><input type="checkbox" id="all" aria-label="검색 결과 전체 선택" title="모든 페이지의 검색 결과를 선택하거나 해제합니다"></th><th>파티션 이름</th><th>원본 행 수</th></tr></thead>
+                <thead><tr><th><input type="checkbox" id="all" aria-label="검색 결과 전체 선택" title="모든 페이지의 검색 결과를 선택하거나 해제합니다"></th><th>파티션 이름</th><th>rows (원본)</th></tr></thead>
                 <tbody id="partitions"></tbody>
               </table>
               <p class="empty" id="empty">기간과 항목을 정한 뒤 파티션을 찾으세요.</p>
@@ -152,7 +160,7 @@
               <div id="partition" class="mono"></div>
               <dl class="metrics">
                 <div><dt>처리한 파티션</dt><dd id="done"></dd></div>
-                <div><dt id="row-caption">반영한 행</dt><dd id="rows"></dd></div>
+                <div><dt id="row-caption">반영 rows</dt><dd id="rows"></dd></div>
                 <div><dt>이번 전송량</dt><dd id="bytes"></dd></div>
                 <div><dt>평균 전송 속도</dt><dd id="rate"></dd></div>
                 <div><dt>경과 시간</dt><dd id="elapsed"></dd></div>
