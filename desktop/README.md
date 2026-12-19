@@ -2,9 +2,9 @@
 
 PostgreSQL 일별·월별 테이블을 옮기는 Windows 및 macOS용 Tauri 2 앱입니다. [구조 검토와 기존 앱 차이](docs/transition.md)를 확인한 후 복제한 테스트 DB에서 먼저 검증하세요.
 
-### Windows 2.0.1 설치
+### Windows 2.0.2 설치
 
-LGeTech 라이선스 콘솔의 [프로그램 다운로드](https://license.lgetech.co.kr/lgetech-license/admin/downloads)에서 **DB Migration Tool 2.0.1**을 받습니다. 설치 파일의 SHA-256을 콘솔과 대조하세요. 설치 후 **DB Migration Tool Rust**를 열고 우측 상단 **라이선스**에서 DBMT1 키를 등록합니다.
+LGeTech 라이선스 콘솔의 [프로그램 다운로드](https://license.lgetech.co.kr/lgetech-license/admin/downloads)에서 **DB Migration Tool 2.0.2**을 받습니다. 설치 파일의 SHA-256을 콘솔과 대조하세요. 설치 후 **DB Migration Tool Rust**를 열고 우측 상단 **라이선스**에서 DBMT1 키를 등록합니다.
 
 1.x와 별도로 설치되며 기존 프로필, 라이선스 등록 상태, 이력을 자동으로 가져오지 않습니다. 이전 작업은 시작한 버전에서 완료하세요. 두 앱에서 같은 대상에 동시에 쓰지 마세요.
 
