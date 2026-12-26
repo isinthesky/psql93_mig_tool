@@ -53,7 +53,8 @@ impl Store {
              );",
         )?;
         let store = Self(db);
-        for mut run in store.history()? {
+        let (history, _) = store.history()?;
+        for mut run in history {
             if run.status == Status::Running {
                 run.status = Status::Stopped;
                 run.message = "앱 종료로 중단됐습니다. 마지막 대상 커밋 여부를 확인하세요.".into();
@@ -63,17 +64,19 @@ impl Store {
         Ok(store)
     }
 
-    pub fn profiles(&self) -> Result<Vec<Profile>> {
+    pub fn profiles(&self) -> Result<(Vec<Profile>, usize)> {
         let mut statement = self.0.prepare("SELECT body FROM profiles ORDER BY name")?;
         let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
         let mut profiles = Vec::new();
+        let mut unreadable = 0;
         for row in rows {
-            // 읽을 수 없는 행은 건너뛰고 unreadable()이 개수를 알린다.
             if let Ok(profile) = serde_json::from_str(&row?) {
                 profiles.push(profile);
+            } else {
+                unreadable += 1;
             }
         }
-        Ok(profiles)
+        Ok((profiles, unreadable))
     }
 
     pub fn save_profile(&self, profile: &Profile) -> Result<()> {
@@ -89,16 +92,18 @@ impl Store {
         Ok(())
     }
 
-    pub fn history(&self) -> Result<Vec<Run>> {
+    pub fn history(&self) -> Result<(Vec<Run>, usize)> {
         let mut query = self
             .0
             .prepare("SELECT id, body, plan_hash, checksum FROM runs ORDER BY updated DESC")?;
         let rows = query.query_map([], Record::read)?;
         let mut history = Vec::new();
+        let mut unreadable = 0;
         for row in rows {
             let record = row?;
             // 읽을 수 없는 행 하나가 나머지 이력과 앱 시작을 막지 않게 한다.
             let Ok(mut run) = serde_json::from_str::<Run>(&record.body) else {
+                unreadable += 1;
                 continue;
             };
             if !record.valid(&run)? {
@@ -108,25 +113,7 @@ impl Store {
             }
             history.push(run);
         }
-        Ok(history)
-    }
-
-    /// 현재 형식으로 읽을 수 없어 목록에서 빠진 프로필·이력 행 수.
-    pub fn unreadable(&self) -> Result<usize> {
-        let count = |sql: &str, readable: fn(&str) -> bool| -> Result<usize> {
-            let mut query = self.0.prepare(sql)?;
-            let rows = query.query_map([], |row| row.get::<_, String>(0))?;
-            let mut unreadable = 0;
-            for body in rows {
-                unreadable += usize::from(!readable(&body?));
-            }
-            Ok(unreadable)
-        };
-        Ok(count("SELECT body FROM runs", |b| {
-            serde_json::from_str::<Run>(b).is_ok()
-        })? + count("SELECT body FROM profiles", |b| {
-            serde_json::from_str::<Profile>(b).is_ok()
-        })?)
+        Ok((history, unreadable))
     }
 
     pub fn resumable(&self, id: &str) -> Result<Run> {
@@ -197,12 +184,14 @@ mod tests {
         drop(store);
 
         let store = Store::open(&path)?;
-        let history = store.history()?;
+        let (history, unreadable_runs) = store.history()?;
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].id, "kept");
         assert!(history[0].status == Status::Stopped);
-        assert_eq!(store.profiles()?.len(), 1);
-        assert_eq!(store.unreadable()?, 3);
+        let (profiles, unreadable_profiles) = store.profiles()?;
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(unreadable_runs, 2);
+        assert_eq!(unreadable_profiles, 1);
         assert!(store.resumable("cut").is_err());
         assert!(store.resumable("old").is_err());
         assert_eq!(store.resumable("kept")?.id, "kept");
