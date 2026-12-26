@@ -1,4 +1,5 @@
 #include "partitions.h"
+#include "license_clock.h"
 #include <openssl/evp.h>
 
 namespace dbmt {
@@ -78,10 +79,8 @@ Json signedPayload(const string &key, const string &issuer) {
             "DBMT1 형식 오류");
     return payload;
 }
-string verifyLicense(const string &key) {
+std::optional<string> verifyLicense(const string &key, int64_t now) {
     auto payload = signedPayload(key, "NIVHG532XSXX7YERKROEOP3SKSP5VNODHIJ7URFKQ43Y747KR5DQ");
-    string expiry = payload.at("exp");
-    require(expiry.size() == 10 && today() <= expiry, "만료되었거나 지원하지 않는 라이선스");
-    return expiry;
+    return licenseExpiry(payload, now);
 }
 }

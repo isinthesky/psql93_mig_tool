@@ -110,8 +110,11 @@ struct Session {
         return std::move(result);
     }
 };
-string verifyLicense(const string &key) {
-    return Session{}.call("license", key, {}).get<string>();
+std::optional<string> verifyLicense(const string &key, int64_t now) {
+    auto response = Session{}.call("license", Json{{"key", key}, {"now", now}}.dump(), {});
+    if (response.is_null())
+        return std::nullopt;
+    return response.get<string>();
 }
 string testConnection(const Json &endpoint, const string &password) {
     return Session{}.call("connection", endpoint.dump(), {password, {}, {}}).get<string>();

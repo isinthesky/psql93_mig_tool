@@ -41,7 +41,7 @@
       <AdditionalManifestDependencies>type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='amd64' publicKeyToken='6595b64144ccf1df' language='*';%(AdditionalManifestDependencies)</AdditionalManifestDependencies>
       <MinimumRequiredVersion>6.03</MinimumRequiredVersion>
       <AdditionalLibraryDirectories>$(Deps)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>sqlite3.lib;Crypt32.lib;Normaliz.lib;Bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sqlite3.lib;Winhttp.lib;Crypt32.lib;Normaliz.lib;Bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
     </Link>
@@ -55,6 +55,8 @@
     <ClCompile Include="core_client.cpp" />
     <ClCompile Include="storage.cpp" />
     <ClInclude Include="partitions.h" />
+    <ClInclude Include="license_clock.h" />
+    <ClInclude Include="server_time.h" />
     <ClInclude Include="core_api.h" />
     <ClInclude Include="core_client.h" />
     <None Include="core.cpp;domain.cpp;migration.cpp;archive.cpp;build-core.ps1;build-core.cmd" />
@@ -67,7 +69,7 @@
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="BuildProtectedCore" BeforeTargets="ClCompile"
-          Inputs="core.cpp;domain.cpp;archive.cpp;migration.cpp;common.cpp;core_api.h;errors.h;archive.h;partitions.h;migration.h;build-core.cmd;build-core.ps1;$(Deps)\..\vcpkg\status"
+          Inputs="core.cpp;domain.cpp;archive.cpp;migration.cpp;common.cpp;core_api.h;errors.h;archive.h;partitions.h;license_clock.h;migration.h;build-core.cmd;build-core.ps1;$(Deps)\..\vcpkg\status"
           Outputs="build\DBMTCore.dll;build\core_digest.h;build\protection.json">
     <Error Condition="'$(LYRA_HOME)'=='' Or '$(LYRA_LLVM_BIN)'==''" Text="Set LYRA_HOME and LYRA_LLVM_BIN to build the protected DLL." />
     <Exec WorkingDirectory="$(ProjectDir)" Command="call build-core.cmd &quot;$(VCPKG_ROOT)&quot; &quot;$(VCInstallDir)&quot;" />

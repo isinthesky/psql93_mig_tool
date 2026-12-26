@@ -4,6 +4,7 @@
 #include <functional>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <stdexcept>
@@ -65,5 +66,5 @@ class Store {
     vector<Json> list(const string &category);
 };
 Json signedPayload(const string &key, const string &issuer);
-string verifyLicense(const string &key);
+std::optional<string> verifyLicense(const string &key, int64_t now);
 }

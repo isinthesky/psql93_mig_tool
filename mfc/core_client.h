@@ -3,7 +3,7 @@
 
 namespace dbmt::client {
 void initialize();
-string verifyLicense(const string &key);
+std::optional<string> verifyLicense(const string &key, int64_t now);
 string testConnection(const Json &endpoint, const string &password);
 Json scan(const Json &plan, const Credentials &credentials, Progress &progress);
 void migrate(Json &run, const Credentials &credentials, Progress &progress,

@@ -8,6 +8,8 @@
 #include <mutex>
 #include "errors.h"
 #include "core_client.h"
+#include "license_clock.h"
+#include "server_time.h"
 #include "resource.h"
 
 using namespace dbmt;
@@ -131,6 +133,8 @@ static string operationName(int id) {
 
 class MainDialog final : public CDialog {
     Store &store;
+    ServerClock serverClock;
+    bool skewReported = false;
     ErrorLog &errors;
     void failure(const string &stage, const std::exception &e, const string &partition = {}) {
         auto &entry = errors.record(stage, e, partition);
@@ -261,23 +265,29 @@ class MainDialog final : public CDialog {
     }
     void license(bool registering = false, bool startup = false) {
         auto records = store.list("license");
-        Json activation;
-        if (registering)
-            activation = {{"key", get(LIC_KEY)}, {"last", 0}};
-        else {
-            if (startup && records.empty()) {
-                set(LIC_STATUS, "제한 모드 · DBMT1 등록 필요");
-                return;
-            }
-            require(!records.empty(), "제한 모드 · DBMT1 등록 필요");
-            activation = unseal(records.front());
+        if (startup && records.empty()) {
+            set(LIC_STATUS, "제한 모드 · DBMT1 등록 필요");
+            return;
         }
-        auto expiry = client::verifyLicense(activation.at("key"));
-        auto now = std::time(nullptr);
-        require(activation.at("last") <= now, "시스템 시각 확인 필요");
-        activation["last"] = now;
-        store.save("license", "active", sealed(activation));
-        set(LIC_STATUS, "사용 가능  ·  " + expiry + " 까지");
+        require(registering || !records.empty(), "제한 모드 · DBMT1 등록 필요");
+        set(LIC_STATUS, "라이선스 확인 필요");
+        auto previous = records.empty() ? Json{{"last", 0}} : unseal(records.front());
+        string key = registering ? get(LIC_KEY) : previous.at("key").get<string>();
+        auto clocks = store.list("license-clock");
+        auto saved = clocks.empty() ? previous : unseal(clocks.front());
+        LicenseClock clock{saved.at("last").get<int64_t>(), saved.value("server", false)};
+        auto server = serverClock.now();
+        auto local = std::time(nullptr);
+        bool skew = server && (local < *server - 300 || local > *server + 300);
+        if (skew && !skewReported)
+            errors.record("라이선스 시각 확인", AppError("PC와 서버의 시각 차이가 5분을 초과합니다. 서버 시각을 적용합니다."));
+        skewReported = skew;
+        auto next = clock.advance(local, server);
+        auto expiry = client::verifyLicense(key, next.last);
+        store.save("license-clock", "active", sealed({{"last", next.last}, {"server", next.fromServer}}));
+        require(expiry.has_value(), "만료된 라이선스");
+        store.save("license", "active", sealed({{"key", key}, {"last", next.last}}));
+        set(LIC_STATUS, string(serverClock.source()) + " · " + *expiry + " 까지");
         set(LIC_KEY, "");
     }
     void begin(string stage, std::function<string()> work, bool isScan = false) {
@@ -305,6 +315,7 @@ class MainDialog final : public CDialog {
                          "\n\n빈 대상에만 기록합니다. 계속하시겠습니까?";
         if (MessageBox(wide(summary), L"이관 확인", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
             return;
+        license();
         auto secret = credentials();
         tables.DeleteAllItems();
         begin("작업 이력 저장", [this, run = std::move(run), secret]() mutable -> string {
@@ -391,7 +402,6 @@ class MainDialog final : public CDialog {
                 tables.SetCheck(i, id == SELECT_ALL);
             break;
         case START_BTN: {
-            license();
             require(scanned == plan(), "설정이 바뀌었습니다. 다시 탐색하세요.");
             Json selected = Json::array();
             for (int i = 0; i < tables.GetItemCount(); ++i)

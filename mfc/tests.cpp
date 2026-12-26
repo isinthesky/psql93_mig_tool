@@ -1,5 +1,6 @@
 #include "archive.h"
 #include "errors.h"
+#include "license_clock.h"
 #ifdef _WIN32
 #include "core_client.h"
 namespace engine = dbmt::client;
@@ -61,12 +62,34 @@ int main(int argc, char **argv) try {
     rejected([] { Partition bad("point_history_240230"); });
     rejected([] { Partition bad("point_history_240101;"); });
     require(Partition("energy_display_2402").last == Partition("point_history_240229").last, "leap month");
+    constexpr int64_t midnight = 1798210800;
+    Json period{{"iss", "2026-12-26"}, {"exp", "2026-12-26"}};
+    LicenseClock initial{0, false};
+    auto offline = initial.advance(midnight, {});
+    require(offline.last == midnight && !offline.fromServer, "first offline activation");
+    require(offline.advance(midnight, {}).last == midnight, "same second");
+    rejected([&] { offline.advance(midnight - 1, {}); });
+    rejected([&] { licenseExpiry(period, midnight - 1); });
+    require(licenseExpiry(period, midnight) == "2026-12-26", "issuance KST");
+    require(licenseExpiry(period, midnight + 86399) == "2026-12-26", "expiry day KST");
+    require(!licenseExpiry(period, midnight + 86400), "expired KST");
+    auto corrected = offline.advance(midnight + 86400, {}).advance(midnight + 86400, midnight);
+    require(licenseExpiry(period, corrected.last) == "2026-12-26", "server corrects future clock");
+    auto expired = offline.advance(midnight, midnight + 86400);
+    require(!licenseExpiry(period, expired.last), "server expiry");
+    rejected([&] { expired.advance(midnight, {}); });
+    auto slowPC = expired.advance(expired.last - 149, {});
+    require(!licenseExpiry(period, slowPC.last), "skew cannot restore expired key");
+    rejected([&] { expired.advance(expired.last - 301, {}); });
+    require(validLicenseDay("2024-02-29") && !validLicenseDay("2026-02-29") &&
+                !validLicenseDay("2026-13-01") && !validLicenseDay("2026-1x-01"), "calendar validation");
+    std::cout << "license clock ok" << std::endl;
     std::ifstream vectors("../db_migration_tool/tests/licensing/fixtures/dbmt1_vectors.json");
     auto fixture = Json::parse(vectors);
     string issuer = fixture.at("public_key_b32");
     for (auto &v : fixture.at("valid")) {
         require(signedPayload(v.at("key"), issuer) == v.at("expected"), "DBMT1 payload");
-        rejected([&] { engine::verifyLicense(v.at("key")); });
+        rejected([&] { engine::verifyLicense(v.at("key"), std::time(nullptr)); });
     }
     for (auto &v : fixture.at("accepted_variants"))
         signedPayload(v.at("key"), issuer);

@@ -28,9 +28,12 @@ extern "C" __declspec(dllexport) int dbmt_execute_v1(const char *command, const 
         std::string_view op(command);
         Credentials secrets{source, target, phrase};
         Json result;
-        if (op == "license")
-            result = verifyLicense(payload);
-        else if (op == "connection")
+        if (op == "license") {
+            auto request = Json::parse(payload);
+            auto expiry = verifyLicense(request.at("key"), request.at("now"));
+            if (expiry)
+                result = *expiry;
+        } else if (op == "connection")
             result = testConnection(Json::parse(payload), source);
         else if (op == "scan")
             result = scan(Json::parse(payload), secrets, progress);
