@@ -33,7 +33,7 @@ SPEC_FILE_WIN := db_migration_tool.spec
 SPEC_FILE_MAC := build_mac.spec
 
 # Tool shortcuts for uv run
-PYTEST := uv run pytest
+PYTEST := uv run --extra test pytest
 RUFF := uv run ruff
 MYPY := uv run mypy
 
@@ -44,7 +44,7 @@ YELLOW := \033[0;33m
 RED := \033[0;31m
 NC := \033[0m # No Color
 
-.PHONY: help setup install install-dev install-test build clean test run check-uv bump bump-sync
+.PHONY: help setup install install-dev install-test build clean test test-cov test-unit test-integration run check-uv bump bump-sync
 
 help: ## Show this help message
 	@echo "$(CYAN)DB Migration Tool - Make Commands$(NC)"
@@ -136,19 +136,19 @@ build-mac: clean ## macOS build using shell script
 	./build_mac.sh
 	@echo "$(GREEN)✓ Build complete: dist/DB Migration Tool.app$(NC)"
 
-test: install-test ## Run tests with pytest
+test: ## Run tests with pytest
 	@echo "$(CYAN)Running tests...$(NC)"
 	$(PYTEST) tests/ -v --tb=short
 	@echo "$(GREEN)✓ Tests completed$(NC)"
 
-test-cov: install-test ## Run tests with coverage report
+test-cov: ## Run tests with coverage report
 	@echo "$(CYAN)Running tests with coverage...$(NC)"
 	$(PYTEST) tests/ -v --tb=short --cov=$(SRC_DIR) --cov-report=html --cov-report=term-missing
 	@echo "$(GREEN)✓ Coverage report generated in htmlcov/$(NC)"
 
-test-unit: ## Run unit tests only
+test-unit: ## Run non-integration tests
 	@echo "$(CYAN)Running unit tests...$(NC)"
-	$(PYTEST) tests/ -v -m unit
+	$(PYTEST) tests/ -v -m "not integration"
 
 test-integration: ## Run integration tests only
 	@echo "$(CYAN)Running integration tests...$(NC)"
