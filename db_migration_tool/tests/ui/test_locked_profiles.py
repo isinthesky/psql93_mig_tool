@@ -122,20 +122,46 @@ class TestMainWindowLockedProfile:
 
 
 class TestHistoryDialogNameLookup:
-    def test_profile_name_is_resolved_without_decryption(self, qtbot):
-        with (
-            patch("src.ui.dialogs.history_dialog.HistoryManager"),
-            patch("src.ui.dialogs.history_dialog.ProfileManager") as pm_cls,
-        ):
-            from src.ui.dialogs.history_dialog import HistoryDialog
+    def test_refresh_reads_names_without_connection_data(self, qtbot, temp_db, monkeypatch):
+        from datetime import datetime
 
-            pm = pm_cls.return_value
-            pm.get_profile_name.return_value = "foreign"
-            pm.get_profile.side_effect = AssertionError("이름 조회에 복호화가 필요 없다")
-            dialog = HistoryDialog()
-            qtbot.addWidget(dialog)
+        from sqlalchemy import event
 
-            assert dialog._resolve_profile_name(3) == "foreign"
-            pm.get_profile_name.return_value = None
-            dialog._profile_name_cache.clear()
-            assert dialog._resolve_profile_name(4) == "알 수 없음"
+        from src.database.local_db import MigrationHistory, Profile
+        from src.ui.dialogs.history_dialog import HistoryDialog
+
+        monkeypatch.setattr("src.database.local_db._db_instance", temp_db)
+        with temp_db.session_scope() as session:
+            session.add(
+                Profile(id=3, name="foreign", source_config="locked", target_config="locked")
+            )
+            session.add(MigrationHistory(profile_id=4))
+            session.add(
+                MigrationHistory(
+                    profile_id=3, started_at=datetime(2026, 1, 2, 12), status="completed"
+                )
+            )
+
+        queries = []
+
+        @event.listens_for(temp_db.engine, "before_cursor_execute")
+        def record_query(conn, cursor, statement, parameters, context, executemany):
+            queries.append(statement)
+
+        dialog = HistoryDialog()
+        qtbot.addWidget(dialog)
+        dialog.refresh()
+        assert len(queries) == 1
+        assert "source_config" not in queries[0] and "target_config" not in queries[0]
+        assert dialog.table.rowCount() == 2
+        assert dialog.table.item(0, 0).text() == "foreign"
+        assert dialog.table.item(0, 3).text() == "2026-01-02 12:00:00"
+        assert dialog.table.item(0, 5).text() == "완료"
+        assert dialog.table.item(1, 0).text() == "알 수 없음"
+        assert dialog.table.item(1, 1).text() == ""
+        assert dialog.table.item(1, 5).text() == "pending"
+
+        with temp_db.session_scope() as session:
+            session.get(Profile, 3).name = "renamed"
+        dialog.refresh()
+        assert dialog.table.item(0, 0).text() == "renamed"

@@ -7,12 +7,12 @@ CRUD 공통 로직을 제공하는 베이스 리포지토리와
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import func, insert
 from sqlalchemy.orm import Session
 
-from .local_db import Checkpoint, MigrationHistory, get_db
+from .local_db import Checkpoint, MigrationHistory, Profile, get_db
 
 
 class BaseRepository[T]:
@@ -195,6 +195,15 @@ INCOMPLETE_STATUSES: tuple[str, ...] = ("running", "failed", "partial")
 
 # 사용자가 명시적으로 폐기한 이력의 상태. 이력 화면이 이미 '취소'로 표시한다.
 ABANDONED_STATUS = "cancelled"
+
+
+class HistorySummary(NamedTuple):
+    profile_name: str | None
+    start_date: str | None
+    end_date: str | None
+    started_at: datetime | None
+    completed_at: datetime | None
+    status: str | None
 
 
 class HistoryRepository(BaseRepository[MigrationHistory]):
@@ -391,6 +400,23 @@ class HistoryRepository(BaseRepository[MigrationHistory]):
                 {"status": ABANDONED_STATUS, "completed_at": datetime.now()},
                 synchronize_session=False,
             )
+
+    def get_summaries(self) -> list[HistorySummary]:
+        with self._session_scope() as session:
+            rows = (
+                session.query(
+                    Profile.name,
+                    MigrationHistory.start_date,
+                    MigrationHistory.end_date,
+                    MigrationHistory.started_at,
+                    MigrationHistory.completed_at,
+                    MigrationHistory.status,
+                )
+                .select_from(MigrationHistory)
+                .outerjoin(Profile, Profile.id == MigrationHistory.profile_id)
+                .order_by(MigrationHistory.started_at.desc())
+            )
+            return [HistorySummary(*row) for row in rows]
 
     def get_all_desc(self) -> list[MigrationHistory]:
         """최신순 전체 조회
