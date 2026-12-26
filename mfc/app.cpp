@@ -422,7 +422,7 @@ class MainDialog final : public CDialog {
             set(STATUS_TXT, e.what());
         }
         SetTimer(1, 250, nullptr);
-        if (CString(AfxGetApp()->m_lpCmdLine) == L"/smoke") {
+        if (CString(AfxGetApp()->m_lpCmdLine).Trim() == L"/smoke") {
             bool ready = tables.GetSafeHwnd() && modes.GetCount() == 3 && checked(SRC + 5) &&
                          checked(DST + 5) && checked(KIND_PH) && !GetDlgItem(START_BTN)->IsWindowEnabled() &&
                          get(FROM_DATE) == today();
@@ -457,7 +457,7 @@ class MigrationApp : public CWinApp {
             require(SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, dir)),
                     "AppData 오류");
             auto path = fs::path(dir) / "DBMigrationTool-MFC";
-            if (CString(m_lpCmdLine) == L"/smoke")
+            if (CString(m_lpCmdLine).Trim() == L"/smoke")
                 path /= "smoke";
             fs::create_directories(path);
             Store store(path / "migration.sqlite");
