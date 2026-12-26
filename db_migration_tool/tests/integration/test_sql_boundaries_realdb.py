@@ -279,7 +279,7 @@ class _FailingEstimateCursor:
         self._real.__exit__(*exc)
 
     def execute(self, query: Any, params: Any = None) -> Any:
-        if "reltuples" in str(query) and params and params[0] == self._fail_for:
+        if "reltuples" in str(query) and params and self._fail_for in params[0]:
             return self._real.execute("SELECT 1/0")
         return self._real.execute(query, params)
 

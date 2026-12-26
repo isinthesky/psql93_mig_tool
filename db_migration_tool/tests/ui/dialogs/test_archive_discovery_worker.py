@@ -207,10 +207,7 @@ class TestDiscoveryCancellationInCore:
         cur.fetchone.return_value = (0,)
 
         seen: list[tuple[int, int]] = []
-        with (
-            patch.object(discovery, "_create_connection", return_value=conn),
-            patch.object(discovery, "_check_table_exists", return_value=False),
-        ):
+        with patch.object(discovery, "_create_connection", return_value=conn):
             discovery.discover_partitions(
                 date(2026, 8, 1),
                 date(2026, 8, 5),

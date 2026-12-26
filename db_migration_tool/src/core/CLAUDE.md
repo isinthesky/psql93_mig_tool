@@ -22,7 +22,7 @@
 ## 행 수를 다루는 규칙
 `reltuples`는 ANALYZE 전이면 0(PG14+는 -1)입니다. **추정치로 데이터 정합성을 결정하지 않습니다.**
 
-- 탐색(`partition_discovery._estimate_row_count`)은 표시용 추정치만 냅니다. 항목에
+- 탐색(`partition_discovery._estimate_row_counts`)은 표시용 추정치만 냅니다. 항목에
   `row_count_estimated: True`를 붙여 UI가 정직하게 표기하게 합니다.
 - 빈 파티션 건너뛰기는 `CopyMigrationWorker._resolve_total_rows()`가 실제 `COUNT(*)`로
   재확인한 뒤에만 합니다. 조회가 실패하면 "비었다"고 단정하지 않습니다.
