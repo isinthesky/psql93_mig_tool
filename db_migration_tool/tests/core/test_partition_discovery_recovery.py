@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.core.partition_discovery import PartitionDiscovery
+from src.core.partition_discovery import PartitionDiscovery, ScanCancelled
 from src.core.table_types import TableType
 from tests.database.fake_pg import INERROR, FakePgConnection
 
@@ -34,12 +34,12 @@ def _source(*, failing_estimate: set[str], exc_name: str = "LockNotAvailable") -
     def responder(sql_text, params):
         if "partition_table_info" in sql_text and "table_data IN" in sql_text:
             return [(name, code, f, t, True) for name, code, f, t in (P1, P2)]
-        if "information_schema.tables" in sql_text and "EXISTS" in sql_text:
-            return [(True,)]
+        if "information_schema.tables" in sql_text and "ANY" in sql_text:
+            return [(name,) for name in params[0]]
         if "reltuples" in sql_text:
-            if params and params[0] in failing_estimate:
+            if failing_estimate.intersection(params[0]):
                 raise conn.error(exc_name, "canceling statement due to lock timeout")
-            return [(1234,)]
+            return [(name, 1234) for name in params[0]]
         if "information_schema.tables" in sql_text:
             return []  # fallback 물리 테이블 조회: 추가 없음
         return []
@@ -48,11 +48,11 @@ def _source(*, failing_estimate: set[str], exc_name: str = "LockNotAvailable") -
     return conn
 
 
-def _discover(conn: FakePgConnection) -> list[dict]:
+def _discover(conn: FakePgConnection, **kwargs) -> list[dict]:
     discovery = PartitionDiscovery({"host": "h"})
     with patch.object(PartitionDiscovery, "_create_connection", return_value=conn):
         return discovery.discover_partitions(
-            date(2026, 5, 4), date(2026, 5, 5), [TableType.POINT_HISTORY]
+            date(2026, 5, 4), date(2026, 5, 5), [TableType.POINT_HISTORY], **kwargs
         )
 
 
@@ -81,12 +81,18 @@ class TestEstimateFailureRecovery:
         assert conn.rollbacks == 0
         assert conn.status != INERROR
 
-    def test_estimate_directly_leaves_cursor_usable(self):
-        conn = _source(failing_estimate={"t_bad"})
-        discovery = PartitionDiscovery({})
-        with conn.cursor() as cur:
-            assert discovery._estimate_row_count(cur, "t_bad") == 0
-            assert discovery._check_table_exists(cur, "anything") is True
+    def test_cancelled_batch_does_not_retry_individual_tables(self):
+        conn = _source(failing_estimate={P1[0]}, exc_name="QueryCanceled")
+
+        def cancelled():
+            return any(s.startswith("ROLLBACK TO SAVEPOINT") for s in conn.statements)
+
+        with pytest.raises(ScanCancelled):
+            _discover(conn, should_stop=cancelled)
+
+        assert sum("reltuples" in sql for sql in conn.statements) == 1
+        assert conn.status != INERROR
+        assert conn.closed
 
     def test_broken_connection_is_not_hidden(self):
         """SAVEPOINT 복구조차 안 되면(연결 끊김) 조용히 0으로 넘어가지 않는다."""
@@ -116,3 +122,36 @@ class TestDiscoverySchemaQualification:
                 assert "table_schema = 'public'" in stmt, stmt
             if "pg_class" in stmt:
                 assert "nspname = 'public'" in stmt, stmt
+
+
+def test_discovery_batches_visible_metadata_and_unregistered_physical_tables():
+    hidden = "point_history_260503"
+
+    def respond(sql, params):
+        if "partition_table_info" in sql:
+            return [(*P1, True), (hidden, *P2[1:], True)]
+        if "information_schema.tables" in sql and "LIKE" in sql:
+            return [(P1[0],), (P2[0],)]
+        if "information_schema.tables" in sql:
+            return [(P1[0],)]
+        if "reltuples" in sql:
+            counts = [(P2[0], 200), (P1[0], 100)]
+            return [(name, count) for name, count in counts if name in params[0]]
+        raise AssertionError(sql)
+
+    conn = FakePgConnection(respond)
+    found = _discover(conn)
+
+    assert [(p["table_name"], p["row_count"]) for p in found] == [(P1[0], 100), (P2[0], 200)]
+    assert all(p["row_count_estimated"] for p in found)
+    assert len(conn.statements) <= 6
+    assert not any("COUNT(" in sql.upper() for sql in conn.statements)
+
+
+@pytest.mark.parametrize("estimates", [[], [(P1[0], -1)], [(P1[0], None)]])
+def test_unavailable_estimates_are_zero(estimates):
+    conn = _source(failing_estimate=set())
+    respond = conn.responder
+    conn.responder = lambda sql, params: estimates if "reltuples" in sql else respond(sql, params)
+
+    assert [p["row_count"] for p in _discover(conn)] == [0, 0]

@@ -125,6 +125,8 @@ class PartitionDiscovery:
 
                 primary_rows = cur.fetchall()
                 total_estimate = len(primary_rows)
+                _check_cancelled()
+                visible = self._visible_tables(cur, [row[0] for row in primary_rows])
                 for row in primary_rows:
                     _check_cancelled()
                     _report()
@@ -135,7 +137,7 @@ class PartitionDiscovery:
                     partition_end = self._timestamp_to_date(to_date)
 
                     if partition_start <= end_date and partition_end >= start_date:
-                        if self._check_table_exists(cur, table_name):
+                        if table_name in visible:
                             table_type = selected_by_code.get(table_data)
                             if not table_type:
                                 parent_table = "_".join(table_name.split("_")[:-1])
@@ -143,7 +145,6 @@ class PartitionDiscovery:
                             if not table_type:
                                 continue
 
-                            row_count = self._estimate_row_count(cur, table_name)
                             partitions.append(
                                 {
                                     "table_name": table_name,
@@ -151,7 +152,6 @@ class PartitionDiscovery:
                                     "table_type_code": table_type.value,
                                     "start_date": partition_start,
                                     "end_date": partition_end,
-                                    "row_count": row_count,
                                     # 추정치임을 UI가 정직하게 표기하도록 알린다.
                                     "row_count_estimated": True,
                                     "from_timestamp": from_date,
@@ -163,6 +163,7 @@ class PartitionDiscovery:
                 # 2) fallback: 물리 테이블 패턴 기반 조회
                 # partition_table_info가 비어 있거나 코드가 예상과 다를 때를 대비
                 for table_type in table_types:
+                    _check_cancelled()
                     prefix = f"{table_type.table_name}_%"
                     cur.execute(
                         """
@@ -193,7 +194,6 @@ class PartitionDiscovery:
                         if partition_start > end_date or partition_end < start_date:
                             continue
 
-                        row_count = self._estimate_row_count(cur, table_name)
                         partitions.append(
                             {
                                 "table_name": table_name,
@@ -201,7 +201,6 @@ class PartitionDiscovery:
                                 "table_type_code": table_type.value,
                                 "start_date": partition_start,
                                 "end_date": partition_end,
-                                "row_count": row_count,
                                 # 추정치임을 UI가 정직하게 표기하도록 알린다.
                                 "row_count_estimated": True,
                                 "from_timestamp": from_ts,
@@ -209,6 +208,11 @@ class PartitionDiscovery:
                             }
                         )
                         seen_names.add(table_name)
+
+                estimates = self._estimate_row_counts(cur, list(seen_names), _check_cancelled)
+                _check_cancelled()
+                for partition in partitions:
+                    partition["row_count"] = estimates.get(partition["table_name"], 0)
 
         except ScanCancelled:
             # 취소는 오류가 아니다. 여기서 재포장하면 UI가 '탐색 실패'로 알린다.
@@ -234,22 +238,23 @@ class PartitionDiscovery:
         )
         return conn
 
-    def _check_table_exists(self, cursor, table_name: str) -> bool:
-        """테이블 존재 여부 확인"""
+    def _visible_tables(self, cursor, names: list[str]) -> set[str]:
+        if not names:
+            return set()
         cursor.execute(
             """
-            SELECT EXISTS (
-                SELECT 1 FROM information_schema.tables
-                WHERE table_schema = 'public'
-                AND table_name = %s
-            )
-        """,
-            (table_name,),
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_schema = 'public'
+              AND table_name = ANY(%s)
+            """,
+            (names,),
         )
-        row = cursor.fetchone()
-        return bool(row and row[0])
+        return {row[0] for row in cursor.fetchall()}
 
-    def _estimate_row_count(self, cursor, table_name: str) -> int:
+    def _estimate_row_counts(
+        self, cursor, names: list[str], check_cancelled: Callable[[], None]
+    ) -> dict[str, int]:
         """테이블 행 수 **추정치**를 얻는다.
 
         예전에는 파티션마다 `SELECT COUNT(*)`를 돌렸다. 이 도구가 다루는
@@ -270,30 +275,37 @@ class PartitionDiscovery:
         autocommit이 아니어서 실패한 문장이 트랜잭션을 중단시키므로, SAVEPOINT로 이 조회만
         되돌린다(감사 M-01). SAVEPOINT 복구마저 실패하면(연결 끊김) 예외를 그대로 올린다.
         """
+        if not names:
+            return {}
+        check_cancelled()
         conn = getattr(cursor, "connection", None)
         try:
             with isolated_statement(conn, cursor, name="dbmig_estimate"):
                 cursor.execute(
                     """
-                    SELECT c.reltuples::bigint
+                    SELECT c.relname, c.reltuples::bigint
                     FROM pg_catalog.pg_class c
                     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-                    WHERE c.relname = %s
+                    WHERE c.relname = ANY(%s)
                       AND n.nspname = 'public'
                       AND c.relkind IN ('r', 'p')
                     """,
-                    (table_name,),
+                    (names,),
                 )
-                row = cursor.fetchone()
+                return {name: max(0, int(count or 0)) for name, count in cursor.fetchall()}
         except Exception as exc:
             if not is_db_error(exc) or connection_unusable(conn):
                 # 드라이버 오류가 아니거나, SAVEPOINT 복구가 실패해 연결을 더 쓸 수 없는 경우.
                 raise
-            logger.warning("행 수 추정 실패(0으로 표시하고 계속): %s - %s", table_name, exc)
-            return 0
-        if not row or row[0] is None:
-            return 0
-        return max(0, int(row[0]))
+            check_cancelled()
+            if len(names) == 1:
+                logger.warning("행 수 추정 실패(0으로 표시하고 계속): %s - %s", names[0], exc)
+                return {}
+
+        estimates = {}
+        for name in names:
+            estimates.update(self._estimate_row_counts(cursor, [name], check_cancelled))
+        return estimates
 
     def _date_to_timestamp(self, d: date) -> int:
         """날짜를 밀리초 타임스탬프로 변환"""
