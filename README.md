@@ -1,5 +1,11 @@
 # PostgreSQL 날짜별 데이터 테이블 마이그레이션 도구
 
+## Windows MFC 앱
+
+`feat/mfc-server2012` 브랜치의 개발 대상은 [mfc/DBMigrationTool.sln](mfc/DBMigrationTool.sln)입니다. C++17 전용 앱이며 기존 Python·Rust 실행 코드와 저장소를 사용하지 않습니다. [실행·빌드·검증 안내](docs/mfc.md)를 확인하세요.
+
+## 기존 Python 앱
+
 PostgreSQL 9.3의 날짜별 데이터 테이블을 효율적으로 마이그레이션하는 GUI 도구입니다.
 
 ## 주요 기능

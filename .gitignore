@@ -38,3 +38,6 @@ dist/
 *.tmp
 *.bak
 *~
+/desktop/gen/
+/desktop/target/
+/desktop/tests-ui/node_modules/
