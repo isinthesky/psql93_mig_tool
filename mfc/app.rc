@@ -3,9 +3,35 @@
 #include <commctrl.h>
 #include "resource.h"
 D_ICON ICON "../db_migration_tool/assets/icon/db_mig.ico"
+#define APP_VERSION "1.5.3"
+1 VERSIONINFO
+FILEVERSION 1,5,3,0
+PRODUCTVERSION 1,5,3,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041204B0"
+        BEGIN
+            VALUE "CompanyName", "LGeTech"
+            VALUE "FileDescription", "DB Migration Tool MFC"
+            VALUE "FileVersion", APP_VERSION
+            VALUE "OriginalFilename", "DBMigrationTool-MFC.exe"
+            VALUE "ProductName", "DB Migration Tool MFC"
+            VALUE "ProductVersion", APP_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0412, 1200
+    END
+END
 D_MAIN DIALOGEX 0,0,536,358
 STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-CAPTION "LGeTech   |   PostgreSQL Migration Tool   ·   MFC"
+CAPTION "LGeTech   |   PostgreSQL Migration Tool   ·   MFC 1.5.3"
 FONT 9,"Malgun Gothic"
 BEGIN
     LTEXT "프로필",-1,10,12,32,11

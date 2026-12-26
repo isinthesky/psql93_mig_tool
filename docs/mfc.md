@@ -1,10 +1,10 @@
-# PostgreSQL Migration Tool · MFC x64
+# PostgreSQL Migration Tool · MFC x64 1.5.3
 
 Windows Server 2012 R2 GUI 환경을 대상으로 만든 별도 C++17 프로그램입니다. 현장 서버에서의 합격 판정은 아래 점검 후 내리세요. 기존 앱의 작업 이력과 활성화 상태는 가져오지 않습니다.
 
 ## 실행과 안전 점검
 
-1. 압축을 로컬 디스크에 풀고 일반 사용자로 `DBMigrationTool-MFC.exe`를 실행합니다. 설치 프로그램이 없으며 실행에 Python, Qt, WebView2, Rust, PostgreSQL 클라이언트 설치가 필요 없도록 정적으로 링크합니다.
+1. `DBMigrationTool-MFC-Setup-1.5.3.exe`를 실행해 현재 사용자 계정에 설치합니다. 시작 메뉴의 DB Migration Tool MFC를 엽니다. ZIP은 압축을 풀고 `DBMigrationTool-MFC.exe`를 직접 실행합니다. 실행에 Python, Qt, WebView2, Rust, PostgreSQL 클라이언트 설치가 필요 없도록 정적으로 링크합니다.
 2. 처음에는 연결 테스트와 탐색을 할 수 있습니다. 신규 이관과 프로필 저장에는 하단에서 발급된 DBMT1 키를 등록합니다. 비밀번호와 파일 암호는 매번 입력합니다. 라이선스와 이력은 Windows DPAPI로 보호하며 프로필의 주소·사용자 이름은 로컬 DB에 평문으로 남습니다. 저장 위치는 `%LOCALAPPDATA%\DBMigrationTool-MFC\migration.sqlite`입니다.
 3. DB 간 복사, 내보내기 또는 가져오기를 선택합니다. TLS 기본값은 libpq의 `verify-full`입니다. 서버 이름과 인증서가 맞아야 하며 신뢰할 CA를 `%APPDATA%\postgresql\root.crt`에 둡니다. TLS 체크를 해제하면 평문으로 전송합니다.
 4. 날짜를 YYYY-MM-DD로 입력합니다. PH·PS는 일별, TH·ED·RT는 해당 월 전체를 포함합니다. 원본 탐색은 실제 행 수를 셉니다. 파일 탐색은 인증된 manifest의 행 수를 읽고 가져올 때 CSV의 SHA-256과 크기를 검사합니다.
@@ -39,4 +39,4 @@ build.cmd C:\tools\dbmt-vcpkg
 - my-wsl-01 Windows 11 x64에서 MSVC Release 빌드, 시작과 종료, 실제 대화상자에서 다섯 유형 탐색, 격리 PostgreSQL 16.13 간 이관과 재개, 파일 왕복을 확인했습니다. 직접 가져오는 DLL 20개는 Windows 구성 요소입니다.
 - macOS의 격리 PostgreSQL 9.3.25 → 16.15에서 동일한 C++ 엔진의 다섯 유형 COPY, 행 수, 중복 적재 차단, 중단 후 재개, v3 왕복과 손상 파일 거부, 트리거 동작을 확인했습니다.
 - Server 2012 R2 실기, 현장 인증서, 실제 DBMT1 키 등록과 운영 DB 이관은 검증하지 않았습니다. DLL 목록만으로 구형 Windows의 모든 API 호환성을 확정할 수 없습니다. libpq 18.4 빌드의 Windows 대상 헤더는 0x0A00입니다. 앱 프로젝트는 0x0603과 하위 시스템 6.03을 지정합니다.
-- 재패키징은 빌드 후 PowerShell에서 `.\package.ps1 C:\tools\dbmt-vcpkg`로 실행합니다.
+- 설치본과 ZIP을 만들려면 한국어 언어 파일을 포함한 Inno Setup 6을 설치하고 빌드 후 PowerShell에서 `.\package.ps1 C:\tools\dbmt-vcpkg`로 실행합니다.

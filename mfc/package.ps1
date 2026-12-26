@@ -13,3 +13,14 @@ foreach ($lib in "libpq","openssl","sqlite3","nlohmann-json") {
 }
 Compress-Archive -Path "$folder\DBMigrationTool-MFC.exe","$folder\README.md","$folder\mfc.png",$licenses -DestinationPath "$folder.zip" -Force
 Get-FileHash "$folder.zip","$folder\DBMigrationTool-MFC.exe" | Format-List
+$compiler = @(
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (!$compiler) { throw "Inno Setup 6 is required" }
+& $compiler /Qp installer.iss
+if ($LASTEXITCODE) { throw "Installer build failed" }
+$version = (Get-Item "$folder\DBMigrationTool-MFC.exe").VersionInfo.ProductVersion
+$setup = Get-Item "build\DBMigrationTool-MFC-Setup-$version.exe"
+if ($setup.VersionInfo.ProductVersion.Trim() -ne $version) { throw "Installer version mismatch" }
+Get-FileHash $setup.FullName | Format-List
