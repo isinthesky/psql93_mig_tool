@@ -75,12 +75,14 @@ impl Session {
 
     pub fn overview(&mut self) -> Result<Overview> {
         self.flush()?;
+        let (profiles, unreadable_profiles) = self.store.profiles()?;
+        let (history, unreadable_runs) = self.store.history()?;
         Ok(Overview {
             license: self.license.clone(),
-            profiles: self.store.profiles()?,
-            history: self.store.history()?,
+            profiles,
+            history,
             active: self.progress(),
-            unreadable: self.store.unreadable()?,
+            unreadable: unreadable_profiles + unreadable_runs,
         })
     }
 
@@ -312,6 +314,16 @@ mod tests {
             [&run.id],
         )?;
         assert!(state.store.resumable(&run.id).is_err());
+        editor.execute_batch(
+            "INSERT INTO profiles VALUES ('broken', '{');
+             INSERT INTO runs VALUES ('cut', '', '{', x'00', x'00');",
+        )?;
+        let overview = state.overview()?;
+        assert_eq!(overview.unreadable, 2);
+        assert!(overview.profiles.is_empty());
+        assert_eq!(overview.history.len(), 1);
+        assert_eq!(overview.history[0].id, run.id);
+        assert!(overview.history[0].status == Status::Failed);
         run.status = Status::Completed;
         state.store.save(&mut run)?;
         assert!(state.store.resumable(&run.id).is_err());

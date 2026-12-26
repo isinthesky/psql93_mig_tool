@@ -253,7 +253,7 @@ fn wait_for_job(session: &Shared) -> Result<Run> {
         anyhow::ensure!(start.elapsed() < Duration::from_secs(12), "worker timeout");
         thread::sleep(Duration::from_millis(20));
     }
-    let history = session.lock().unwrap().store.history()?;
+    let (history, _) = session.lock().unwrap().store.history()?;
     assert_eq!(history.len(), 1);
     Ok(history.into_iter().next().unwrap())
 }
