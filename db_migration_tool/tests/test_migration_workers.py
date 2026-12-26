@@ -3,7 +3,7 @@ BaseMigrationWorker 및 워커 클래스들의 리팩토링 검증 테스트
 """
 
 import time
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock
 
 import pytest
 
@@ -72,20 +72,12 @@ class TestBaseMigrationWorker:
         assert worker.checkpoint_manager is not None
 
     def test_base_worker_pause_resume(self, mock_profile):
-        """pause/resume 메서드 동작 확인"""
-        # Given: Worker 생성
         worker = self.ConcreteWorker(mock_profile, ["partition_1"], history_id=1)
 
-        # When: pause 호출
         worker.pause()
-
-        # Then: 일시정지 상태가 되어야 함
         assert worker.is_paused is True
 
-        # When: 명시적으로 상태 변경 (resume이 QThread 속성과 충돌할 수 있음)
-        worker.is_paused = False
-
-        # Then: 일시정지가 해제되어야 함
+        worker.resume()
         assert worker.is_paused is False
 
     def test_base_worker_stop(self, mock_profile):
@@ -179,12 +171,6 @@ class TestLegacyInsertWorkerRemoved:
     COUNT도 없었다. UI·자동 선택 어디에서도 쓰이지 않았으므로 keyset+snapshot으로 다시
     쓰는 대신 제거하고, 모든 이관은 CopyMigrationWorker(keyset + 단일 snapshot)로만 한다.
     """
-
-    def test_legacy_module_is_gone(self):
-        import importlib
-
-        with pytest.raises(ModuleNotFoundError):
-            importlib.import_module("src.core.migration_worker")
 
     def test_core_package_exports_only_copy_worker(self):
         import src.core as core
@@ -292,41 +278,3 @@ class TestCopyMigrationWorkerRefactoring:
         assert seen[-1]["total_progress"] == 50
         assert seen[-1]["completed_partitions"] == 1
         assert "current_progress" not in seen[-1]
-
-
-class TestCheckpointCaching:
-    """체크포인트 딕셔너리 캐싱 검증"""
-
-    @pytest.fixture
-    def mock_profile(self):
-        """Mock ConnectionProfile"""
-        profile = Mock(spec=ConnectionProfile)
-        profile.source_config = {"host": "test"}
-        profile.target_config = {"host": "test"}
-        return profile
-
-    @patch("src.core.copy_migration_worker.PostgresOptimizer")
-    def test_copy_worker_caches_checkpoints(self, mock_optimizer, mock_profile):
-        """CopyMigrationWorker가 체크포인트를 캐싱하는지 확인"""
-        # Given: Mock 설정
-        mock_conn = MagicMock()
-        mock_optimizer.create_optimized_connection.return_value = mock_conn
-        mock_optimizer.check_copy_permissions.return_value = (True, None)
-
-        worker = CopyMigrationWorker(mock_profile, ["p1", "p2"], history_id=1)
-
-        # Mock checkpoint manager
-        mock_checkpoint = Mock()
-        mock_checkpoint.partition_name = "p1"
-        mock_checkpoint.status = "pending"
-
-        worker.checkpoint_manager.get_checkpoints = Mock(return_value=[mock_checkpoint])
-
-        # When: _execute_migration 실행 (에러는 무시)
-        try:
-            worker._execute_migration()
-        except Exception:
-            pass
-
-        # Then: get_checkpoints가 한 번만 호출되어야 함 (캐싱)
-        assert worker.checkpoint_manager.get_checkpoints.call_count == 1

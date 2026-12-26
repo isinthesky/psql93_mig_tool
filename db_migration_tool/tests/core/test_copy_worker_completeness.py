@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -80,8 +80,25 @@ class TestSkippedPartitionsFailTheRun:
         # 건너뛰기 전략이므로 다음 파티션은 계속 시도했어야 한다.
         assert worker._migrate_partition_with_copy.call_count == 2
 
-    def test_run_without_failures_completes(self, worker):
+    def test_run_loads_checkpoints_once_and_copies_both_partitions(self, worker):
         self._prepare(worker)
-        worker._migrate_partition_with_copy = MagicMock(return_value=None)
+        checkpoint = MagicMock(partition_name="tbl_b", status="pending")
+        worker.checkpoint_manager.get_checkpoints.return_value = [checkpoint]
+        worker._migrate_partition_with_copy = MagicMock()
 
-        worker._execute_migration()  # 예외 없음
+        worker._execute_migration()
+
+        worker.checkpoint_manager.get_checkpoints.assert_called_once_with(worker.history_id)
+        assert worker._migrate_partition_with_copy.call_args_list == [
+            call("tbl_a", None),
+            call("tbl_b", checkpoint),
+        ]
+
+    def test_source_connection_failure_after_loading_checkpoints_is_reported(self, worker):
+        self._prepare(worker)
+        worker._create_psycopg2_connection.side_effect = ConnectionError("source offline")
+
+        with pytest.raises(ConnectionError, match="source offline"):
+            worker._execute_migration()
+
+        worker.checkpoint_manager.get_checkpoints.assert_called_once_with(worker.history_id)
