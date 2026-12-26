@@ -15,8 +15,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from src.models.history import HistoryManager
-from src.models.profile import ProfileManager
+from src.database.repository import HistoryRepository
 from src.ui.theme import LAMP_BUSY, LAMP_ERROR, LAMP_OK, TEXT_MUTED
 from src.ui.widgets.window_sizing import resize_within_screen
 
@@ -34,9 +33,7 @@ class HistoryDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.history_manager = HistoryManager()
-        self.profile_manager = ProfileManager()
-        self._profile_name_cache: dict[int, str] = {}
+        self.history = HistoryRepository()
 
         self.setWindowTitle("작업 이력")
         resize_within_screen(self, 900, 500)
@@ -75,27 +72,15 @@ class HistoryDialog(QDialog):
         btn_row.addWidget(self.refresh_btn)
         layout.addLayout(btn_row)
 
-    def _resolve_profile_name(self, profile_id: int) -> str:
-        if profile_id not in self._profile_name_cache:
-            # 이름 표시에는 복호화가 필요 없다 — 키를 못 써도 이력은 보여야 한다.
-            name = self.profile_manager.get_profile_name(profile_id)
-            self._profile_name_cache[profile_id] = name or "알 수 없음"
-        return self._profile_name_cache[profile_id]
-
     def refresh(self):
-        self._profile_name_cache.clear()
-        histories = self.history_manager.get_all_history()
+        histories = self.history.get_summaries()
         self.table.setRowCount(0)
 
-        for history in histories:
-            row = self.table.rowCount()
+        for row, history in enumerate(histories):
             self.table.insertRow(row)
-
-            self.table.setItem(
-                row, 0, QTableWidgetItem(self._resolve_profile_name(history.profile_id))
-            )
-            self.table.setItem(row, 1, QTableWidgetItem(str(history.start_date)))
-            self.table.setItem(row, 2, QTableWidgetItem(str(history.end_date)))
+            self.table.setItem(row, 0, QTableWidgetItem(history.profile_name or "알 수 없음"))
+            self.table.setItem(row, 1, QTableWidgetItem(history.start_date or ""))
+            self.table.setItem(row, 2, QTableWidgetItem(history.end_date or ""))
             self.table.setItem(
                 row,
                 3,
@@ -112,12 +97,11 @@ class HistoryDialog(QDialog):
                     else ""
                 ),
             )
-            status_text, status_color = STATUS_DISPLAY.get(
-                history.status, (history.status, TEXT_MUTED)
-            )
+            status = history.status or "pending"
+            status_text, status_color = STATUS_DISPLAY.get(status, (status, TEXT_MUTED))
             status_item = QTableWidgetItem(status_text)
             status_item.setForeground(QColor(status_color))
-            status_item.setToolTip(f"원본 상태 코드: {history.status}")
+            status_item.setToolTip(f"원본 상태 코드: {status}")
             self.table.setItem(row, 5, status_item)
 
         self.empty_label.setText(
@@ -128,5 +112,4 @@ class HistoryDialog(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self._profile_name_cache.clear()
         self.refresh()
