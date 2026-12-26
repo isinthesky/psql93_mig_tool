@@ -66,9 +66,8 @@ class TrayIconManager(QObject):
         # 메뉴 생성
         self._create_menu()
 
-        # 시그널 연결
         self.tray_icon.activated.connect(self._on_activated)
-        self.tray_icon.messageClicked.connect(self._on_message_clicked)
+        self.tray_icon.messageClicked.connect(self._show_window)
 
         # 표시
         self.tray_icon.show()
@@ -88,9 +87,8 @@ class TrayIconManager(QObject):
         # === 빠른 작업 ===
         quick_menu = menu.addMenu("빠른 작업")
 
-        # 마이그레이션 작업 설정
         start_action = QAction("마이그레이션 작업 설정", self.app)
-        start_action.triggered.connect(self._quick_start_migration)
+        start_action.triggered.connect(self._show_window)
         quick_menu.addAction(start_action)
 
         # 최근 이력 보기
@@ -149,12 +147,6 @@ class TrayIconManager(QObject):
         self.main_window.raise_()
         self.main_window.activateWindow()
         self.show_window_requested.emit()
-
-    def _quick_start_migration(self):
-        """빠른 마이그레이션 시작"""
-        self._show_window()
-        # MainWindow에 마이그레이션 시작 메서드가 있다면 호출
-        # self.main_window.start_quick_migration()
 
     def _show_history(self):
         """최근 이력 보기"""
@@ -220,10 +212,6 @@ class TrayIconManager(QObject):
                 return
 
         self.quit_requested.emit()
-
-    def _on_message_clicked(self):
-        """알림 메시지 클릭 처리"""
-        self._show_window()
 
     # === 공개 메서드: 외부에서 호출 ===
 
