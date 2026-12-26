@@ -5,7 +5,7 @@ macOS와 Windows에서 시스템 트레이 아이콘 기능 제공
 
 import sys
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
@@ -136,16 +136,22 @@ class TrayIconManager(QObject):
                 self._show_window()
             elif reason == QSystemTrayIcon.ActivationReason.Trigger:
                 # 싱글 클릭은 토글 동작 (선택적)
-                if self.main_window.isVisible():
+                if self.main_window.isVisible() and not self.main_window.isMinimized():
                     self.main_window.hide()
                 else:
                     self._show_window()
 
     def _show_window(self):
         """메인 윈도우 표시"""
-        self.main_window.show()
-        self.main_window.raise_()
-        self.main_window.activateWindow()
+        window = self.main_window
+        if window.isMinimized():
+            # Cocoa는 진행 중인 최소화 애니메이션이 끝나면 복원한 창을 다시 최소화한다.
+            if sys.platform == "darwin" and window.isVisible():
+                window.hide()
+            window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+        window.show()
+        window.raise_()
+        window.activateWindow()
         self.show_window_requested.emit()
 
     def _show_history(self):

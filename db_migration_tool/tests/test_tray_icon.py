@@ -5,7 +5,8 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from src import main as app_main
 from src.ui.tray_icon import TrayIconManager
@@ -25,6 +26,7 @@ def mock_main_window():
     """메인 윈도우 모킹"""
     window = MagicMock()
     window.show = MagicMock()
+    window.isMinimized.return_value = False
     return window
 
 
@@ -184,6 +186,76 @@ class TestTrayIconManager:
         assert os.path.exists(f"{icon_base_path}/app_running.ico") or os.path.exists(
             f"{icon_base_path}/app_running.png"
         ), "실행 중 아이콘 파일이 존재하지 않습니다"
+
+
+class TestTrayRestore:
+    @pytest.fixture
+    def window(self, qapp, qtbot):
+        with patch("src.ui.main_window.MainViewModel") as view_model:
+            view_model.return_value.current_profile = None
+            window = app_main.MainWindow()
+        window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        qtbot.addWidget(window)
+        tray = TrayIconManager(qapp, window)
+        with (
+            patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=True),
+            patch.object(QSystemTrayIcon, "show"),
+        ):
+            assert tray.setup()
+        window.tray_icon = tray
+        yield window
+        window.tray_icon = None
+        tray.cleanup()
+
+    @pytest.mark.parametrize("maximized", [False, True])
+    @pytest.mark.parametrize("before_hide", [False, True])
+    def test_notification_restores_previous_state_once(self, window, qapp, maximized, before_hide):
+        if maximized:
+            window.showMaximized()
+        else:
+            window.show()
+        window.showMinimized()
+        if not before_hide:
+            qapp.processEvents()
+            assert window.isHidden()
+
+        shown = MagicMock()
+        tray = window.tray_icon
+        tray.show_window_requested.connect(shown)
+        with patch.object(window, "show", wraps=window.show) as show:
+            tray.tray_icon.messageClicked.emit()
+            qapp.processEvents()
+
+        assert window.isVisible() and not window.isMinimized()
+        assert window.isMaximized() is maximized
+        show.assert_called_once()
+        shown.assert_called_once()
+
+    def test_single_click_restores_pending_minimize_then_toggles_visibility(self, window, qapp):
+        window.show()
+        window.showMinimized()
+        icon = window.tray_icon.tray_icon
+        with patch("src.ui.tray_icon.sys", platform="win32"):
+            icon.activated.emit(QSystemTrayIcon.ActivationReason.Trigger)
+            qapp.processEvents()
+            assert window.isVisible() and not window.isMinimized()
+            icon.activated.emit(QSystemTrayIcon.ActivationReason.Trigger)
+            assert window.isHidden()
+
+    def test_delayed_hide_respects_a_normal_restore(self, window, qapp):
+        window.show()
+        window.showMinimized()
+        window.showNormal()
+        qapp.processEvents()
+        assert window.isVisible() and not window.isMinimized()
+
+    def test_later_explicit_hide_wins_over_restore(self, window, qapp):
+        window.show()
+        window.showMinimized()
+        window.tray_icon.tray_icon.messageClicked.emit()
+        window.hide()
+        qapp.processEvents()
+        assert window.isHidden()
 
 
 class TestTrayQuitGracefulShutdown:
