@@ -1,5 +1,11 @@
 #include "archive.h"
 #include "errors.h"
+#ifdef _WIN32
+#include "core_client.h"
+namespace engine = dbmt::client;
+#else
+namespace engine = dbmt;
+#endif
 #include <sqlite3.h>
 #include <fstream>
 #include <iostream>
@@ -15,6 +21,9 @@ static void rejected(const std::function<void()> &f) {
 }
 int main(int argc, char **argv) try {
     require(argc == 2, "temporary directory required");
+#ifdef _WIN32
+    client::initialize();
+#endif
     fs::path tmp = argv[1];
     fs::create_directories(tmp / "partitions");
     Store store(tmp / "store.sqlite");
@@ -57,7 +66,7 @@ int main(int argc, char **argv) try {
     string issuer = fixture.at("public_key_b32");
     for (auto &v : fixture.at("valid")) {
         require(signedPayload(v.at("key"), issuer) == v.at("expected"), "DBMT1 payload");
-        rejected([&] { verifyLicense(v.at("key")); });
+        rejected([&] { engine::verifyLicense(v.at("key")); });
     }
     for (auto &v : fixture.at("accepted_variants"))
         signedPayload(v.at("key"), issuer);
@@ -86,7 +95,8 @@ int main(int argc, char **argv) try {
     auto dst = endpoint("DBMT_TEST_TARGET_PORT", "dbmt_target");
     Credentials secret{std::getenv("DBMT_TEST_PASSWORD"), std::getenv("DBMT_TEST_PASSWORD"),
                        "테스트용 아카이브"};
-    std::cout << testConnection(src, secret.source) << " -> " << testConnection(dst, secret.target) << "\n";
+    std::cout << engine::testConnection(src, secret.source) << " -> "
+              << engine::testConnection(dst, secret.target) << "\n";
     Progress progress;
     progress.report = [](string msg) { std::cout << msg << std::endl; };
     plan = {{"source", src},
@@ -96,25 +106,25 @@ int main(int argc, char **argv) try {
             {"start", "2024-01-01"},
             {"end", "2024-01-02"},
             {"folder", (tmp / "export").u8string()}};
-    auto items = scan(plan, secret, progress);
+    auto items = engine::scan(plan, secret, progress);
     require(items.size() == 5, "expected five partitions");
     auto save = [&](const Json &run) { store.save("tests", "run", run); };
     Json copy = {{"plan", plan}, {"items", items}};
     rejected([&] {
-        migrate(copy, secret, progress, [&](auto &run) {
+        engine::migrate(copy, secret, progress, [&](auto &run) {
             save(run);
             progress.stop = true;
         });
     });
     progress.stop = false;
     auto resume = store.list("tests").at(0);
-    migrate(resume, secret, progress, save);
+    engine::migrate(resume, secret, progress, save);
     Json duplicate = {{"plan", plan}, {"items", items}};
     ErrorLog failures(tmp);
     string partition;
     progress.report = [&](string name) { partition = name; };
     try {
-        migrate(duplicate, secret, progress, save);
+        engine::migrate(duplicate, secret, progress, save);
     } catch (const AppError &e) {
         failures.record(progress.stage, e, partition);
     }
@@ -124,17 +134,17 @@ int main(int argc, char **argv) try {
             "duplicate diagnostics");
     plan["mode"] = "export";
     Json exporting = {{"plan", plan}, {"items", items}};
-    migrate(exporting, secret, progress, save);
+    engine::migrate(exporting, secret, progress, save);
     plan["mode"] = "import";
     plan["target"]["database"] = "dbmt_restore";
-    Json importing = {{"plan", plan}, {"items", scan(plan, secret, progress)}};
+    Json importing = {{"plan", plan}, {"items", engine::scan(plan, secret, progress)}};
     auto csv = tmp / "export/partitions" / (importing.at("items").at(0).at("name").get<string>() + ".csv");
     auto original = fs::file_size(csv);
     std::ofstream(csv, std::ios::binary | std::ios::app) << "changed";
-    rejected([&] { migrate(importing, secret, progress, save); });
+    rejected([&] { engine::migrate(importing, secret, progress, save); });
     require(!importing.at("items").at(0).contains("done"), "invalid checkpoint");
     fs::resize_file(csv, original);
-    migrate(importing, secret, progress, save);
+    engine::migrate(importing, secret, progress, save);
     std::cout << "integration ok\n";
 } catch (const std::exception &e) {
     std::cerr << e.what() << "\n";

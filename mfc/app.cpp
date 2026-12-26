@@ -7,9 +7,11 @@
 #include <future>
 #include <mutex>
 #include "errors.h"
+#include "core_client.h"
 #include "resource.h"
 
 using namespace dbmt;
+static constexpr const char *kindCodes[] = {"PH", "PS", "TH", "ED", "RT"};
 static CString wide(const string &s) {
     return CString(CA2W(s.c_str(), CP_UTF8));
 }
@@ -203,7 +205,7 @@ class MainDialog final : public CDialog {
                   {"kinds", Json::array()}};
         for (int i = 0; i < 5; ++i)
             if (checked(KIND_PH + i))
-                p["kinds"].push_back(kinds[i].code);
+                p["kinds"].push_back(kindCodes[i]);
         if (mode != 2)
             p["source"] = endpoint(SRC);
         if (mode != 1)
@@ -230,7 +232,7 @@ class MainDialog final : public CDialog {
         set(PHRASE, "");
         for (int i = 0; i < 5; ++i) {
             auto &types = p.at("kinds");
-            CheckDlgButton(KIND_PH + i, std::find(types.begin(), types.end(), kinds[i].code) != types.end());
+            CheckDlgButton(KIND_PH + i, std::find(types.begin(), types.end(), kindCodes[i]) != types.end());
         }
         tables.DeleteAllItems();
         controls();
@@ -270,7 +272,7 @@ class MainDialog final : public CDialog {
             require(!records.empty(), "제한 모드 · DBMT1 등록 필요");
             activation = unseal(records.front());
         }
-        auto expiry = verifyLicense(activation.at("key"));
+        auto expiry = client::verifyLicense(activation.at("key"));
         auto now = std::time(nullptr);
         require(activation.at("last") <= now, "시스템 시각 확인 필요");
         activation["last"] = now;
@@ -311,7 +313,7 @@ class MainDialog final : public CDialog {
             run.erase("message");
             save(run);
             try {
-                migrate(run, secret, progress, save);
+                client::migrate(run, secret, progress, save);
                 progress.stage = "완료 이력 저장";
                 run["status"] = "완료";
                 save(run);
@@ -368,7 +370,7 @@ class MainDialog final : public CDialog {
         case TEST_DST: {
             int base = id == TEST_SRC ? SRC : DST;
             begin(operationName(id), [ep = endpoint(base), password = get(base + 4)] {
-                return testConnection(ep, password) + " 연결 성공";
+                return client::testConnection(ep, password) + " 연결 성공";
             });
             break;
         }
@@ -378,7 +380,7 @@ class MainDialog final : public CDialog {
             begin(
                 operationName(id),
                 [this, secret = credentials()] {
-                    items = scan(scanned, secret, progress);
+                    items = client::scan(scanned, secret, progress);
                     return to_string(items.size()) + "개 파티션 발견";
                 },
                 true);
@@ -555,6 +557,7 @@ class MigrationApp : public CWinApp {
         if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS)
             return FALSE;
         try {
+            client::initialize();
             wchar_t dir[MAX_PATH]{};
             require(SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, dir)),
                     "AppData 오류");
@@ -578,7 +581,8 @@ class MigrationApp : public CWinApp {
             result = dialog.DoModal() == IDCANCEL ? 0 : 1;
             m_pMainWnd = nullptr;
         } catch (const std::exception &e) {
-            AfxMessageBox(wide(diagnostic(e)));
+            if (CString(m_lpCmdLine).Trim() != L"/smoke")
+                AfxMessageBox(wide(diagnostic(e)));
         }
         CloseHandle(mutex);
         return FALSE;

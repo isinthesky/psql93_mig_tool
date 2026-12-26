@@ -38,6 +38,7 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
+Source: "{#Payload}\DBMTCore.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\mfc-errors.png"; DestDir: "{app}"; Flags: ignoreversion

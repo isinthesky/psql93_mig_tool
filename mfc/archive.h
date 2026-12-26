@@ -1,5 +1,5 @@
 #pragma once
-#include "migration.h"
+#include "partitions.h"
 
 namespace dbmt {
 using Writer = std::function<void(const char *, int)>;
