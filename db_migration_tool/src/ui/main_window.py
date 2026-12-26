@@ -705,9 +705,12 @@ class MainWindow(QMainWindow):
         """
         if event.type() == QEvent.Type.WindowStateChange:
             if self.isMinimized() and self.minimize_to_tray and self.tray_icon:
-                # 최소화 시 트레이로 숨김 (약간의 지연 후)
-                QTimer.singleShot(0, self.hide)
+                QTimer.singleShot(0, self, self._hide_if_still_minimized)
                 event.ignore()
                 return
 
         super().changeEvent(event)
+
+    def _hide_if_still_minimized(self):
+        if self.isMinimized() and self.isVisible() and self.minimize_to_tray and self.tray_icon:
+            self.hide()
