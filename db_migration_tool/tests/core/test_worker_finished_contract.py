@@ -5,8 +5,6 @@ QThread는 run()이 반환할 때 finished를 스스로 발행한다. 하위 클
 핸들러가 두 번 돌면서 "완료" 뒤에 "중단"이 이어 찍힌다.
 """
 
-from PySide6.QtCore import QThread
-
 from src.core.base_migration_worker import BaseMigrationWorker
 from src.core.copy_migration_worker import CopyMigrationWorker
 from src.core.file_archive_workers import (
@@ -34,27 +32,6 @@ class TestFinishedContract:
 
         source = inspect.getsource(BaseMigrationWorker.run)
         assert "self.finished.emit()" not in source
-
-
-class _CountingWorker(QThread):
-    """BaseMigrationWorker와 같은 구조로 finished 발행 횟수를 센다."""
-
-    def run(self):
-        pass
-
-
-def test_finished_fires_exactly_once(qtbot):
-    """계약이 지켜지면 슬롯은 정확히 한 번 불린다."""
-    calls = []
-    worker = _CountingWorker()
-    worker.finished.connect(lambda: calls.append(1))
-
-    with qtbot.waitSignal(worker.finished, timeout=5000):
-        worker.start()
-    worker.wait(5000)
-    qtbot.wait(50)
-
-    assert len(calls) == 1
 
 
 def test_base_worker_finished_fires_exactly_once(qtbot, monkeypatch):
