@@ -6,7 +6,7 @@
 #include <shlobj.h>
 #include <future>
 #include <mutex>
-#include "migration.h"
+#include "errors.h"
 #include "resource.h"
 
 using namespace dbmt;
@@ -49,8 +49,91 @@ static string route(const Json &plan) {
     return side("source") + " → " + side("target");
 }
 
+class ErrorDialog final : public CDialog {
+    const vector<ErrorEntry> &entries;
+    CListCtrl list;
+
+    void showEntry(int index) {
+        const bool selected = index >= 0 && size_t(index) < entries.size();
+        GetDlgItem(COPY_ERROR)->EnableWindow(selected);
+        SetDlgItemText(ERROR_DETAIL, selected ? wide(entries[entries.size() - 1 - index].text())
+                                              : CString(L"표시할 오류가 없습니다."));
+    }
+    BOOL OnInitDialog() override {
+        CDialog::OnInitDialog();
+        list.SubclassDlgItem(ERRORS_LIST, this);
+        list.SetExtendedStyle(LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
+        CRect rect;
+        list.GetClientRect(rect);
+        int width = rect.Width() - GetSystemMetrics(SM_CXVSCROLL) - 4;
+        list.InsertColumn(0, L"발생 시각", LVCFMT_LEFT, width * 23 / 100);
+        list.InsertColumn(1, L"작업 단계", LVCFMT_LEFT, width * 26 / 100);
+        list.InsertColumn(2, L"파티션", LVCFMT_LEFT, width * 25 / 100);
+        list.InsertColumn(3, L"내용", LVCFMT_LEFT, width * 26 / 100);
+        for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+            int i = list.InsertItem(list.GetItemCount(), wide(it->time));
+            list.SetItemText(i, 1, wide(it->operation));
+            list.SetItemText(i, 2, wide(it->partition));
+            list.SetItemText(i, 3, wide(it->message));
+        }
+        if (!entries.empty())
+            list.SetItemState(0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        showEntry(0);
+        return TRUE;
+    }
+    afx_msg void selectEntry(NMHDR *, LRESULT *result) {
+        showEntry(list.GetNextItem(-1, LVNI_SELECTED));
+        *result = 0;
+    }
+    afx_msg void copyEntry() {
+        auto edit = GetDlgItem(ERROR_DETAIL);
+        edit->SendMessage(EM_SETSEL, 0, -1);
+        edit->SendMessage(WM_COPY);
+        edit->SendMessage(EM_SETSEL, 0, 0);
+    }
+    DECLARE_MESSAGE_MAP()
+  public:
+    ErrorDialog(const ErrorLog &log, CWnd *owner) : CDialog(D_ERRORS, owner), entries(log.recent()) {}
+};
+BEGIN_MESSAGE_MAP(ErrorDialog, CDialog)
+ON_NOTIFY(LVN_ITEMCHANGED, ERRORS_LIST, selectEntry)
+ON_BN_CLICKED(COPY_ERROR, copyEntry)
+END_MESSAGE_MAP()
+
+static string operationName(int id) {
+    switch (id) {
+    case SAVE_PROFILE:
+        return "프로필 저장";
+    case DELETE_PROFILE:
+        return "프로필 삭제";
+    case REGISTER_BTN:
+        return "라이선스 등록";
+    case PROFILE:
+        return "프로필 불러오기";
+    case HISTORY_BOX:
+        return "이력 불러오기";
+    case START_BTN:
+        return "이관 시작";
+    case RESUME_BTN:
+        return "이관 재개";
+    case TEST_SRC:
+        return "원본 연결 테스트";
+    case TEST_DST:
+        return "대상 연결 테스트";
+    case SCAN_BTN:
+        return "파티션 탐색";
+    default:
+        return "화면 처리";
+    }
+}
+
 class MainDialog final : public CDialog {
     Store &store;
+    ErrorLog &errors;
+    void failure(const string &stage, const std::exception &e, const string &partition = {}) {
+        auto &entry = errors.record(stage, e, partition);
+        set(STATUS_TXT, (entry.persisted ? "오류 로그 확인 · " : "로그 파일 저장 실패 · ") + entry.message);
+    }
     CListCtrl tables;
     CProgressCtrl meter;
     vector<Json> profiles, history;
@@ -77,6 +160,7 @@ class MainDialog final : public CDialog {
             if (GetDlgItem(id))
                 enable(id, idle);
         enable(STOP_BTN, !idle);
+        enable(ERROR_LOG_BTN, idle);
         if (!idle)
             return;
         for (int i = 0; i <= 6; ++i) {
@@ -173,12 +257,16 @@ class MainDialog final : public CDialog {
         list.SendMessage(CB_SETCUEBANNER, 0, reinterpret_cast<LPARAM>(L"저장한 프로필"));
         controls();
     }
-    void license(bool registering = false) {
+    void license(bool registering = false, bool startup = false) {
         auto records = store.list("license");
         Json activation;
         if (registering)
             activation = {{"key", get(LIC_KEY)}, {"last", 0}};
         else {
+            if (startup && records.empty()) {
+                set(LIC_STATUS, "제한 모드 · DBMT1 등록 필요");
+                return;
+            }
             require(!records.empty(), "제한 모드 · DBMT1 등록 필요");
             activation = unseal(records.front());
         }
@@ -190,13 +278,14 @@ class MainDialog final : public CDialog {
         set(LIC_STATUS, "사용 가능  ·  " + expiry + " 까지");
         set(LIC_KEY, "");
     }
-    void begin(std::function<string()> work, bool isScan = false) {
+    void begin(string stage, std::function<string()> work, bool isScan = false) {
         progress.stop = false;
         progress.bytes = 0;
         progress.rows = 0;
         progress.totalRows = 0;
         progress.done = 0;
         progress.total = 0;
+        progress.stage = std::move(stage);
         scanning = isScan;
         started = GetTickCount64();
         detail.clear();
@@ -216,20 +305,25 @@ class MainDialog final : public CDialog {
             return;
         auto secret = credentials();
         tables.DeleteAllItems();
-        begin([this, run = std::move(run), secret]() mutable -> string {
+        begin("작업 이력 저장", [this, run = std::move(run), secret]() mutable -> string {
             auto save = [&](const Json &job) { store.save("job", job.at("id"), sealed(job)); };
             run["status"] = "진행 중";
             run.erase("message");
             save(run);
             try {
                 migrate(run, secret, progress, save);
+                progress.stage = "완료 이력 저장";
                 run["status"] = "완료";
                 save(run);
                 return "완료 · " + to_string(run.at("items").size()) + "개 파티션 검증";
             } catch (const std::exception &e) {
-                run["status"] = progress.stop ? "중지" : "실패";
-                run["message"] = e.what();
-                save(run);
+                run["status"] = dynamic_cast<const Cancelled *>(&e) ? "중지" : "실패";
+                run["message"] = diagnostic(e);
+                try {
+                    save(run);
+                } catch (const std::exception &saveError) {
+                    throw AppError(diagnostic(e) + " · 이력 저장도 실패했습니다. " + diagnostic(saveError));
+                }
                 throw;
             }
         });
@@ -243,6 +337,9 @@ class MainDialog final : public CDialog {
         if (worker.valid())
             return;
         switch (id) {
+        case ERROR_LOG_BTN:
+            ErrorDialog(errors, this).DoModal();
+            break;
         case REGISTER_BTN:
             license(true);
             break;
@@ -270,7 +367,7 @@ class MainDialog final : public CDialog {
         case TEST_SRC:
         case TEST_DST: {
             int base = id == TEST_SRC ? SRC : DST;
-            begin([ep = endpoint(base), password = get(base + 4)] {
+            begin(operationName(id), [ep = endpoint(base), password = get(base + 4)] {
                 return testConnection(ep, password) + " 연결 성공";
             });
             break;
@@ -279,6 +376,7 @@ class MainDialog final : public CDialog {
             tables.DeleteAllItems();
             scanned = plan();
             begin(
+                operationName(id),
                 [this, secret = credentials()] {
                     items = scan(scanned, secret, progress);
                     return to_string(items.size()) + "개 파티션 발견";
@@ -328,12 +426,13 @@ class MainDialog final : public CDialog {
                     load(run.at("plan"));
                     set(STATUS_TXT, run.value("message", "이력 선택 · 비밀번호를 다시 입력하세요."));
                 }
-            } else if (event == BN_CLICKED && id >= PROFILE && id <= REGISTER_BTN)
+            } else if (event == BN_CLICKED && id >= PROFILE && id <= ERROR_LOG_BTN)
                 action(id);
             else
                 return CDialog::OnCommand(w, l);
         } catch (const std::exception &e) {
-            MessageBox(wide(e.what()), L"확인 필요", MB_ICONWARNING);
+            failure(operationName(id), e);
+            MessageBox(wide(diagnostic(e)), L"확인 필요", MB_ICONWARNING);
         }
         return TRUE;
     }
@@ -375,13 +474,15 @@ class MainDialog final : public CDialog {
                 }
             meter.SetPos(100);
             set(STATUS_TXT, result);
-        } catch (const std::exception &e) {
+        } catch (const Cancelled &e) {
             set(STATUS_TXT, e.what());
+        } catch (const std::exception &e) {
+            failure(progress.stage, e, detail);
         }
         try {
             refresh();
         } catch (const std::exception &e) {
-            set(STATUS_TXT, e.what());
+            failure("프로필·이력 조회", e);
             controls();
         }
     }
@@ -412,14 +513,15 @@ class MainDialog final : public CDialog {
             detail = std::move(text);
         };
         try {
-            license();
+            license(false, true);
         } catch (const std::exception &e) {
-            set(LIC_STATUS, e.what());
+            set(LIC_STATUS, diagnostic(e));
+            failure("라이선스 조회", e);
         }
         try {
             refresh();
         } catch (const std::exception &e) {
-            set(STATUS_TXT, e.what());
+            failure("프로필·이력 조회", e);
         }
         SetTimer(1, 250, nullptr);
         if (CString(AfxGetApp()->m_lpCmdLine).Trim() == L"/smoke") {
@@ -435,7 +537,7 @@ class MainDialog final : public CDialog {
     }
     DECLARE_MESSAGE_MAP()
   public:
-    explicit MainDialog(Store &s) : CDialog(D_MAIN), store(s) {}
+    MainDialog(Store &s, ErrorLog &log) : CDialog(D_MAIN), store(s), errors(log) {}
 };
 BEGIN_MESSAGE_MAP(MainDialog, CDialog)
 ON_WM_TIMER()
@@ -459,14 +561,24 @@ class MigrationApp : public CWinApp {
             auto path = fs::path(dir) / "DBMigrationTool-MFC";
             if (CString(m_lpCmdLine).Trim() == L"/smoke")
                 path /= "smoke";
+            if (CString(m_lpCmdLine).Trim() == L"/ui-test")
+                path /= "ui-test";
             fs::create_directories(path);
-            Store store(path / "migration.sqlite");
-            MainDialog dialog(store);
+            ErrorLog log(path);
+            std::unique_ptr<Store> store;
+            try {
+                store = std::make_unique<Store>(path / "migration.sqlite");
+            } catch (const std::exception &e) {
+                log.record("로컬 DB 열기", e);
+                ErrorDialog(log, nullptr).DoModal();
+                throw;
+            }
+            MainDialog dialog(*store, log);
             m_pMainWnd = &dialog;
             result = dialog.DoModal() == IDCANCEL ? 0 : 1;
             m_pMainWnd = nullptr;
         } catch (const std::exception &e) {
-            AfxMessageBox(wide(e.what()));
+            AfxMessageBox(wide(diagnostic(e)));
         }
         CloseHandle(mutex);
         return FALSE;

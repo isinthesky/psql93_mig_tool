@@ -40,6 +40,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [Files]
 Source: "{#Payload}\{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}\mfc-errors.png"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\mfc.png"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 

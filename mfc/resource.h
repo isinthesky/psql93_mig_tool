@@ -32,3 +32,8 @@
 #define LIC_KEY 165
 #define REGISTER_BTN 166
 #define METER 167
+#define ERROR_LOG_BTN 168
+#define D_ERRORS 201
+#define ERRORS_LIST 202
+#define ERROR_DETAIL 203
+#define COPY_ERROR 204

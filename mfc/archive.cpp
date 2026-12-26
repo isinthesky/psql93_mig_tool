@@ -108,7 +108,7 @@ const Json &Archive::entry(const Partition &p) const {
     for (auto &item : entries())
         if (item.at("partition_name") == p.name)
             return item;
-    throw std::runtime_error("아카이브 항목 없음");
+    throw AppError("아카이브 항목 없음");
 }
 Json Archive::schema(const Partition &p) const {
     return doc.at("parent_tables").at(p.kind.parent).at("columns");

@@ -1,16 +1,26 @@
-# PostgreSQL Migration Tool · MFC x64 1.5.3
+# PostgreSQL Migration Tool · MFC x64 1.5.4
 
 Windows Server 2012 R2 GUI 환경을 대상으로 만든 별도 C++17 프로그램입니다. 현장 서버에서의 합격 판정은 아래 점검 후 내리세요. 기존 앱의 작업 이력과 활성화 상태는 가져오지 않습니다.
 
 ## 실행과 안전 점검
 
-1. `DBMigrationTool-MFC-Setup-1.5.3.exe`를 실행해 현재 사용자 계정에 설치합니다. 시작 메뉴의 DB Migration Tool MFC를 엽니다. ZIP은 압축을 풀고 `DBMigrationTool-MFC.exe`를 직접 실행합니다. 실행에 Python, Qt, WebView2, Rust, PostgreSQL 클라이언트 설치가 필요 없도록 정적으로 링크합니다.
+1. `DBMigrationTool-MFC-Setup-1.5.4.exe`를 실행해 현재 사용자 계정에 설치합니다. 시작 메뉴의 DB Migration Tool MFC를 엽니다. ZIP은 압축을 풀고 `DBMigrationTool-MFC.exe`를 직접 실행합니다. 실행에 Python, Qt, WebView2, Rust, PostgreSQL 클라이언트 설치가 필요 없도록 정적으로 링크합니다.
 2. 처음에는 연결 테스트와 탐색을 할 수 있습니다. 신규 이관과 프로필 저장에는 하단에서 발급된 DBMT1 키를 등록합니다. 비밀번호와 파일 암호는 매번 입력합니다. 라이선스와 이력은 Windows DPAPI로 보호하며 프로필의 주소·사용자 이름은 로컬 DB에 평문으로 남습니다. 저장 위치는 `%LOCALAPPDATA%\DBMigrationTool-MFC\migration.sqlite`입니다.
 3. DB 간 복사, 내보내기 또는 가져오기를 선택합니다. TLS 기본값은 libpq의 `verify-full`입니다. 서버 이름과 인증서가 맞아야 하며 신뢰할 CA를 `%APPDATA%\postgresql\root.crt`에 둡니다. TLS 체크를 해제하면 평문으로 전송합니다.
 4. 날짜를 YYYY-MM-DD로 입력합니다. PH·PS는 일별, TH·ED·RT는 해당 월 전체를 포함합니다. 원본 탐색은 실제 행 수를 셉니다. 파일 탐색은 인증된 manifest의 행 수를 읽고 가져올 때 CSV의 SHA-256과 크기를 검사합니다.
 5. 파티션 찾기를 누르고 선택 목록, 원본과 대상을 확인한 후 선택 이관을 실행합니다. 먼저 격리된 복제본에서 시험하세요. 원본에는 읽기 전용 연결을 사용합니다. 대상은 public 스키마에 상속 테이블, 키, 라우팅, partition_table_info를 생성할 권한이 필요합니다. 비어 있지 않은 파티션은 거부합니다. 지원 범위는 이 앱의 다섯 BMS 테이블 구조입니다.
 6. 중지는 다음 처리 경계에서 적용됩니다. 연결·행 수 조회·잠금 대기 중에는 응답이 돌아올 때까지 기다릴 수 있습니다. 완료한 파티션은 유지됩니다. 이력에서 미완료 작업을 선택한 후 비밀번호를 다시 입력하고 재개합니다. 원본을 고정하고 동일 대상에 다른 프로그램으로 동시에 쓰지 마세요. 행 수 확인만으로 같은 크기의 내용 변경을 검출할 수 없습니다.
 7. 대상 커밋과 로컬 기록 사이에 중단되면 대상과 마지막 완료 기록을 대조하세요. 충돌한 테이블을 자동 삭제하지 않습니다. 아카이브도 중단 후 `.dbmt-staging`이나 미등록 CSV가 남았다면 먼저 별도 보관하고 manifest와 비교하세요. v3 암호는 위변조 검사용입니다. CSV와 manifest는 평문이므로 저장 매체의 접근을 제한하세요.
+
+## 오류 로그
+
+작업이 끝나면 **작업 이력 → 오류 로그**를 엽니다. 최근 500건을 최신순으로 표시합니다. 행을 선택하면 발생 시각(PC 현지 시각), 작업 단계, 해당 파티션, 오류 원인과 제공된 오류 코드를 확인할 수 있습니다. **상세 복사**로 선택한 내용을 복사합니다. 사용자가 요청한 정상 중지는 작업 이력에만 남습니다.
+
+![오류 로그 대화상자](mfc-errors.png)
+
+프로필 저장·삭제, DB 연결과 탐색, 이관·파일 작업, 라이선스 등록, 이력 저장 실패를 기록합니다. 비밀번호와 키, SQL 원문, 데이터 행은 기록하지 않습니다. 대상 커밋 직후 완료 기록 저장에 실패한 경우 대상의 실제 행 수를 확인한 후 재개하세요.
+
+로그는 이력 DB와 별도로 `%LOCALAPPDATA%\DBMigrationTool-MFC\errors.jsonl`에 저장합니다. 1 MiB에 이르면 다음 기록 시 `errors.previous.jsonl`로 교체하며 이전 파일 한 개를 보관합니다. 로그 파일 쓰기까지 실패하면 현재 실행 중에만 조회할 수 있으므로 종료 전에 상세 내용을 복사하세요.
 
 ## 개발 PC에서 빌드
 
@@ -29,7 +39,7 @@ build.cmd C:\tools\dbmt-vcpkg
 ## 검증
 
 - Windows에서 PostgreSQL 16 개발 도구가 기본 경로에 있으면 `build.cmd C:\tools\dbmt-vcpkg test`로 임시 루프백 클러스터에서 테스트합니다. 운영 주소를 입력할 필요가 없습니다.
-- macOS에서 PostgreSQL 개발 헤더, OpenSSL 3, SQLite, nlohmann-json을 사용해 domain.cpp, migration.cpp, archive.cpp, tests.cpp를 C++17로 컴파일합니다. `PG_SOURCE_BIN=/path/to/9.3/bin PG_TARGET_BIN=/path/to/16/bin bash integration.sh /absolute/path/to/tests`로 일회용 두 클러스터를 띄웁니다.
+- macOS에서 PostgreSQL 개발 헤더, OpenSSL 3, SQLite, nlohmann-json을 사용해 domain.cpp, errors.cpp, migration.cpp, archive.cpp, tests.cpp를 C++17로 컴파일합니다. `PG_SOURCE_BIN=/path/to/9.3/bin PG_TARGET_BIN=/path/to/16/bin bash integration.sh /absolute/path/to/tests`로 일회용 두 클러스터를 띄웁니다.
 - 현장 서버에서는 `start "" /wait DBMigrationTool-MFC.exe /smoke` 실행 후 다음 줄에 `echo %ERRORLEVEL%`을 입력합니다. 0은 별도 smoke 폴더에서 대화상자 생성, 초기 컨트롤과 종료를 확인한 결과입니다. 실제 앱을 열어 글꼴·해상도, TLS, 라이선스 등록, 복제본 COPY와 중지·재개까지 별도 확인하세요. 실패 시 OS 빌드, EXE SHA-256, 팝업의 DLL·함수명만 기록합니다. 접속 비밀번호와 키는 기록하지 않습니다.
 
 ## 2026-12-26 검증 범위

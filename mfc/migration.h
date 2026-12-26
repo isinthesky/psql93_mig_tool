@@ -19,9 +19,15 @@ using std::to_string;
 using std::vector;
 using Json = nlohmann::json;
 namespace fs = std::filesystem;
+struct AppError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+struct Cancelled : AppError {
+    Cancelled() : AppError("중지했습니다. 완료한 파티션은 유지됩니다.") {}
+};
 inline void require(bool ok, const string &message) {
     if (!ok)
-        throw std::runtime_error(message);
+        throw AppError(message);
 }
 
 struct Credentials {
@@ -32,7 +38,11 @@ struct Progress {
     std::atomic<uint64_t> bytes{0}, rows{0}, totalRows{0};
     std::atomic<size_t> done{0}, total{0};
     std::function<void(string)> report;
-    void check() const { require(!stop, "중지했습니다. 완료한 파티션은 유지됩니다."); }
+    string stage;
+    void check() const {
+        if (stop)
+            throw Cancelled();
+    }
 };
 
 struct Kind {

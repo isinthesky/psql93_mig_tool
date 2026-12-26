@@ -52,6 +52,8 @@
   <ItemGroup>
     <ClCompile Include="app.cpp" />
     <ClCompile Include="domain.cpp" />
+    <ClCompile Include="errors.cpp" />
+    <ClInclude Include="errors.h" />
     <ClCompile Include="migration.cpp" />
     <ClCompile Include="archive.cpp" />
     <ClInclude Include="migration.h" />

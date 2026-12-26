@@ -1,4 +1,6 @@
 #include "archive.h"
+#include "errors.h"
+#include <sqlite3.h>
 #include <fstream>
 #include <iostream>
 using namespace dbmt;
@@ -16,6 +18,33 @@ int main(int argc, char **argv) try {
     fs::path tmp = argv[1];
     fs::create_directories(tmp / "partitions");
     Store store(tmp / "store.sqlite");
+    {
+        ErrorLog log(tmp);
+        require(log.recent().empty(), "empty log");
+        sqlite3 *locked = nullptr;
+        require(sqlite3_open((tmp / "store.sqlite").u8string().c_str(), &locked) == SQLITE_OK, "test db");
+        require(sqlite3_exec(locked, "BEGIN EXCLUSIVE", nullptr, nullptr, nullptr) == SQLITE_OK, "lock");
+        try {
+            store.save("profile", "private", {{"name", "private"}});
+        } catch (const AppError &e) {
+            log.record("프로필 저장", e);
+        }
+        sqlite3_close(locked);
+        require(log.recent().size() == 1 && log.recent()[0].message.find("SQLite 5") != string::npos,
+                "busy log");
+        log.record("입력 처리", std::runtime_error("private"));
+        std::ofstream(tmp / "errors.jsonl", std::ios::app) << "bad line\n";
+    }
+    {
+        ErrorLog reopened(tmp);
+        require(reopened.recent().size() == 3 && reopened.recent()[0].operation == "프로필 저장",
+                "persistent log");
+        std::ifstream in(tmp / "errors.jsonl");
+        string data((std::istreambuf_iterator<char>(in)), {});
+        require(data.find("private") == string::npos, "secret in log");
+        ErrorLog unwritable(tmp / "store.sqlite");
+        require(!unwritable.record("이력 저장", AppError("테스트")).persisted, "memory fallback");
+    }
     store.save("profiles", "한글", {{"name", "한글"}});
     require(store.list("profiles").at(0).at("name") == "한글", "profile read");
     store.erase("profiles", "한글");
@@ -81,7 +110,18 @@ int main(int argc, char **argv) try {
     auto resume = store.list("tests").at(0);
     migrate(resume, secret, progress, save);
     Json duplicate = {{"plan", plan}, {"items", items}};
-    rejected([&] { migrate(duplicate, secret, progress, save); });
+    ErrorLog failures(tmp);
+    string partition;
+    progress.report = [&](string name) { partition = name; };
+    try {
+        migrate(duplicate, secret, progress, save);
+    } catch (const AppError &e) {
+        failures.record(progress.stage, e, partition);
+    }
+    auto &failure = failures.recent().back();
+    require(failure.operation == "대상 테이블 준비" && failure.partition == items.front().at("name") &&
+                failure.message.find("이미 데이터") != string::npos,
+            "duplicate diagnostics");
     plan["mode"] = "export";
     Json exporting = {{"plan", plan}, {"items", items}};
     migrate(exporting, secret, progress, save);

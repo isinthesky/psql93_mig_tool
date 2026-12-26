@@ -17,6 +17,6 @@ start "" /wait "%APP%" /smoke
 if errorlevel 1 exit /b 5
 if /i not "%~2"=="test" exit /b 0
 set "DEPS=%VCPKG_ROOT%\installed\x64-windows-static"
-cl /nologo /EHsc /utf-8 /std:c++17 /MT /DNOMINMAX /D_WIN32_WINNT=0x0603 /I"%DEPS%\include" /Fo:build\tests.obj /Fe:build\tests.exe tests.cpp build\obj\domain.obj build\obj\migration.obj build\obj\archive.obj /link /LIBPATH:"%DEPS%\lib" pq.lib pgcommon.lib pgport.lib sqlite3.lib libssl.lib libcrypto.lib ws2_32.lib secur32.lib crypt32.lib bcrypt.lib wldap32.lib iphlpapi.lib userenv.lib advapi32.lib shell32.lib user32.lib || exit /b 6
+cl /nologo /EHsc /utf-8 /std:c++17 /MT /DNOMINMAX /D_WIN32_WINNT=0x0603 /I"%DEPS%\include" /Fo:build\tests.obj /Fe:build\tests.exe tests.cpp build\obj\domain.obj build\obj\errors.obj build\obj\migration.obj build\obj\archive.obj /link /LIBPATH:"%DEPS%\lib" pq.lib pgcommon.lib pgport.lib sqlite3.lib libssl.lib libcrypto.lib ws2_32.lib secur32.lib crypt32.lib bcrypt.lib wldap32.lib iphlpapi.lib userenv.lib advapi32.lib shell32.lib user32.lib || exit /b 6
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File test.ps1
 exit /b %errorlevel%

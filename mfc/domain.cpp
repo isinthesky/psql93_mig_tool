@@ -61,24 +61,29 @@ Partition::Partition(const string &table) : name(table) {
 struct Store::Database {
     sqlite3 *handle = nullptr;
     ~Database() { sqlite3_close(handle); }
+    void check(int result, int expected, const char *action) {
+        if (result != expected)
+            throw AppError(string(action) + " (SQLite " + to_string(result) + " · " + sqlite3_errstr(result) +
+                           ")");
+    }
     using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
     Statement prepare(const char *sql, vector<string> args = {}) {
         sqlite3_stmt *raw = nullptr;
-        require(sqlite3_prepare_v2(handle, sql, -1, &raw, nullptr) == SQLITE_OK, "이력 조회 준비 실패");
+        check(sqlite3_prepare_v2(handle, sql, -1, &raw, nullptr), SQLITE_OK, "이력 조회 준비 실패");
         Statement stmt(raw, sqlite3_finalize);
         int index = 1;
         for (auto &arg : args)
-            require(sqlite3_bind_text(raw, index++, arg.c_str(), -1, SQLITE_TRANSIENT) == SQLITE_OK,
-                    "저장 값 오류");
+            check(sqlite3_bind_text(raw, index++, arg.c_str(), -1, SQLITE_TRANSIENT), SQLITE_OK,
+                  "저장 값 오류");
         return stmt;
     }
     void write(const char *sql, vector<string> args = {}) {
         auto stmt = prepare(sql, args);
-        require(sqlite3_step(stmt.get()) == SQLITE_DONE, "로컬 기록 실패. 디스크와 대상 커밋을 확인하세요.");
+        check(sqlite3_step(stmt.get()), SQLITE_DONE, "로컬 기록 실패. 디스크와 대상 커밋을 확인하세요.");
     }
 };
 Store::Store(const fs::path &path) : db(std::make_unique<Database>()) {
-    require(sqlite3_open(path.u8string().c_str(), &db->handle) == SQLITE_OK, "로컬 DB 열기 실패");
+    db->check(sqlite3_open(path.u8string().c_str(), &db->handle), SQLITE_OK, "로컬 DB 열기 실패");
     db->write("CREATE TABLE IF NOT EXISTS records(category TEXT,id TEXT,body TEXT, UNIQUE(category,id))");
 }
 Store::~Store() = default;
@@ -94,7 +99,7 @@ vector<Json> Store::list(const string &category) {
     int rc;
     while ((rc = sqlite3_step(stmt.get())) == SQLITE_ROW)
         result.push_back(Json::parse(reinterpret_cast<const char *>(sqlite3_column_text(stmt.get(), 0))));
-    require(rc == SQLITE_DONE, "로컬 기록 조회 오류");
+    db->check(rc, SQLITE_DONE, "로컬 기록 조회 오류");
     return result;
 }
 

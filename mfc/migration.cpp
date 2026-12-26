@@ -11,8 +11,24 @@ class Db {
         require(raw != nullptr, "DB 연결 종료");
         if (PQresultStatus(raw) != expected) {
             auto code = PQresultErrorField(raw, PG_DIAG_SQLSTATE);
-            throw std::runtime_error(string("PostgreSQL 오류 ") +
-                                     (code ? code : "연결 상태 및 커밋 여부 확인 필요"));
+            string state = code ? code : "";
+            if (state.size() != 5 ||
+                state.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") != string::npos)
+                throw AppError("DB 연결 상태와 대상 커밋 여부를 확인하세요.");
+            string cause = "PostgreSQL 오류";
+            if (state == "23505")
+                cause = "고유 키 중복";
+            if (state == "23514")
+                cause = "파티션 범위 또는 CHECK 제약 위반";
+            if (state == "23502")
+                cause = "필수 열에 NULL이 포함되어 있습니다.";
+            if (state == "42501")
+                cause = "DB 접근 권한 부족";
+            if (state == "42P01")
+                cause = "테이블 없음";
+            if (state == "55P03")
+                cause = "테이블 잠금 대기 시간 초과";
+            throw AppError(cause + " (SQLSTATE " + state + ")");
         }
         return r;
     }
@@ -245,6 +261,7 @@ static void validateDate(const string &date) {
 }
 Json scan(const Json &plan, const Credentials &secrets, Progress &progress) {
     string start = plan.at("start"), end = plan.at("end"), mode = plan.at("mode");
+    progress.stage = "탐색 · 기간 확인";
     validateDate(start);
     validateDate(end);
     require(start <= end && !plan.at("kinds").empty(), "기간과 테이블 유형을 확인하세요.");
@@ -255,6 +272,7 @@ Json scan(const Json &plan, const Credentials &secrets, Progress &progress) {
                p.date >= (p.kind.daily() ? start : start.substr(0, 8) + "01") && p.date <= end;
     };
     if (mode == "import") {
+        progress.stage = "탐색 · 아카이브 인증";
         Archive archive(plan, secrets.phrase, false);
         for (auto &item : archive.entries()) {
             Partition p(item.at("partition_name").get<string>());
@@ -263,7 +281,9 @@ Json scan(const Json &plan, const Credentials &secrets, Progress &progress) {
                     {{"name", p.name}, {"rows", item.at("row_count")}, {"salt", archive.identity()}});
         }
     } else {
+        progress.stage = "탐색 · 원본 연결";
         Db source(plan.at("source"), secrets.source, true);
+        progress.stage = "탐색 · 원본 목록 조회";
         auto r = source.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename ~ "
                               "'^((point_history|point_sec_history)_[0-9]{6}|(trend_history|energy_display|"
                               "running_time_history)_[0-9]{4})$' ORDER BY tablename");
@@ -272,6 +292,7 @@ Json scan(const Json &plan, const Credentials &secrets, Progress &progress) {
             Partition p(PQgetvalue(r.get(), i, 0));
             if (!wanted(p))
                 continue;
+            progress.stage = "탐색 · 원본 행 수 확인";
             progress.report(p.name);
             result.push_back({{"name", p.name}, {"rows", source.count(p)}});
         }
@@ -291,10 +312,13 @@ void migrate(Json &run, const Credentials &secrets, Progress &progress,
     }
     std::unique_ptr<Archive> archive;
     std::unique_ptr<Db> src, dst;
+    progress.stage = "아카이브 열기";
     if (mode != "copy")
         archive = std::make_unique<Archive>(plan, secrets.phrase, mode == "export");
+    progress.stage = "원본 DB 연결";
     if (mode != "import")
         src = std::make_unique<Db>(plan.at("source"), secrets.source, true);
+    progress.stage = "대상 DB 연결";
     if (mode != "export")
         dst = std::make_unique<Db>(plan.at("target"), secrets.target, false);
     auto &items = run.at("items");
@@ -307,6 +331,7 @@ void migrate(Json &run, const Credentials &secrets, Progress &progress,
     for (auto &item : items) {
         progress.check();
         Partition p(item.at("name").get<string>());
+        progress.stage = "파티션 확인";
         progress.report(p.name);
         uint64_t rows = item.at("rows");
         if (!src)
@@ -324,6 +349,7 @@ void migrate(Json &run, const Credentials &secrets, Progress &progress,
         }
         Json cols;
         if (src) {
+            progress.stage = "원본 구조·행 수 확인";
             src->exec("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
             require(src->count(p) == rows, "탐색 후 원본 행 수 변경. 다시 탐색하세요.");
             require(src->value("SELECT NOT EXISTS(SELECT 1 FROM pg_inherits WHERE inhparent='public." +
@@ -353,19 +379,27 @@ void migrate(Json &run, const Credentials &secrets, Progress &progress,
             progress.check();
         };
         if (dst) {
+            progress.stage = "대상 테이블 준비";
             dst->exec("BEGIN");
             prepare(*dst, p, cols);
+            progress.stage = "대상 COPY 및 검증";
             dst->receive(p, produce, rows);
             progress.check();
+            progress.stage = "대상 커밋";
             dst->exec("COMMIT");
-        } else
+        } else {
+            progress.stage = "아카이브 저장";
             archive->write(p, cols, rows, produce);
+        }
         if (!src)
             progress.rows += rows;
         item["done"] = true;
+        progress.stage = "완료 기록 저장 · 대상 반영 여부 확인 필요";
         checkpoint(run);
-        if (src)
+        if (src) {
+            progress.stage = "원본 읽기 종료";
             src->exec("COMMIT");
+        }
         ++progress.done;
     }
 }
