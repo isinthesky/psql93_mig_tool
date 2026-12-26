@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from src import main as app_main
 from src.ui.tray_icon import TrayIconManager
 
 
@@ -24,7 +25,6 @@ def mock_main_window():
     """메인 윈도우 모킹"""
     window = MagicMock()
     window.show = MagicMock()
-    window.refresh_history = MagicMock()
     return window
 
 
@@ -83,27 +83,40 @@ class TestTrayIconManager:
         assert tray_manager.is_migration_running is False
         tray_manager.tray_icon.setIcon.assert_called()
 
-    def test_show_window_action(self, tray_manager, mock_main_window):
-        """메인 윈도우 표시 액션 테스트"""
-        # 시그널 연결
-        tray_manager.show_window_requested.connect(mock_main_window.show)
+    def test_quick_actions_show_window_once_and_open_history_on_request(
+        self, qapp, mock_main_window
+    ):
+        with (
+            patch.object(app_main, "initialize_application", return_value=qapp),
+            patch.object(qapp, "setQuitOnLastWindowClosed"),
+            patch.object(qapp, "exec", return_value=0),
+            patch.object(app_main, "QSharedMemory"),
+            patch.object(app_main, "initialize_database"),
+            patch.object(app_main, "MainWindow", return_value=mock_main_window),
+            patch("src.licensing.check_license", return_value=None),
+            patch("src.ui.tray_icon.QSystemTrayIcon") as icon,
+            patch.object(app_main, "finalize_exit", return_value=0),
+        ):
+            app_main.main()
 
-        # 시그널 발행
-        tray_manager.show_window_requested.emit()
+        menu = icon.return_value.setContextMenu.call_args.args[0]
+        quick_menu = next(
+            action.menu() for action in menu.actions() if action.text() == "빠른 작업"
+        )
+        actions = {action.text(): action for action in quick_menu.actions()}
+        shown = MagicMock()
+        mock_main_window.tray_icon.show_window_requested.connect(shown)
+        mock_main_window.show.reset_mock()
 
-        # 메인 윈도우가 표시되었는지 확인
+        actions["마이그레이션 작업 설정"].trigger()
         mock_main_window.show.assert_called_once()
+        shown.assert_called_once()
+        mock_main_window.show_history_dialog.assert_not_called()
 
-    def test_show_history_action(self, tray_manager, mock_main_window):
-        """이력 새로고침 액션 테스트"""
-        # 시그널 연결
-        tray_manager.show_history_requested.connect(mock_main_window.refresh_history)
-
-        # 시그널 발행
-        tray_manager.show_history_requested.emit()
-
-        # 이력이 새로고침되었는지 확인
-        mock_main_window.refresh_history.assert_called_once()
+        mock_main_window.show.reset_mock()
+        actions["최근 이력 보기"].trigger()
+        mock_main_window.show.assert_called_once()
+        mock_main_window.show_history_dialog.assert_called_once()
 
     def test_license_action_opens_license_dialog(self, tray_manager, mock_main_window):
         """트레이 '라이선스'는 창을 띄우고 등록 창을 연다(만료 전 갱신 경로)."""
@@ -123,19 +136,13 @@ class TestTrayIconManager:
             menu = mock_tray_instance.setContextMenu.call_args.args[0]
             assert "라이선스" in [action.text() for action in menu.actions()]
 
-    def test_quit_action(self, tray_manager, qapp):
-        """종료 액션 테스트"""
-        # quit 모킹
-        qapp.quit = MagicMock()
-
-        # 시그널 연결
-        tray_manager.quit_requested.connect(qapp.quit)
-
-        # 시그널 발행
-        tray_manager.quit_requested.emit()
-
-        # 종료가 호출되었는지 확인
-        qapp.quit.assert_called_once()
+    def test_quit_action(self, tray_manager):
+        requested = MagicMock()
+        tray_manager.quit_requested.connect(requested)
+        tray_manager._create_menu()
+        menu = tray_manager.tray_icon.setContextMenu.call_args.args[0]
+        next(action for action in menu.actions() if action.text() == "종료").trigger()
+        requested.assert_called_once()
 
     def test_tooltip_update_on_running_state(self, tray_manager):
         """실행 상태에 따른 툴팁 업데이트 테스트"""
@@ -182,9 +189,11 @@ class TestTrayIconManager:
 class TestTrayQuitGracefulShutdown:
     """감사 M-13: 트레이 '종료'는 앱을 바로 끝내지 않고 종료 조정자에게 맡긴다."""
 
-    def test_quit_requests_shutdown_instead_of_quitting_directly(self, tray_manager, qapp):
-        qapp.quit = MagicMock()
-        qapp.exit = MagicMock()
+    def test_quit_requests_shutdown_instead_of_quitting_directly(
+        self, tray_manager, qapp, monkeypatch
+    ):
+        monkeypatch.setattr(qapp, "quit", MagicMock())
+        monkeypatch.setattr(qapp, "exit", MagicMock())
         requested = MagicMock()
         tray_manager.quit_requested.connect(requested)
         tray_icon = tray_manager.tray_icon

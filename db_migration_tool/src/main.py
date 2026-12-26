@@ -191,7 +191,6 @@ def main():
         tray_manager = tray
 
         # 시그널 연결 (종료는 build_shutdown_coordinator가 조정자에 연결한다 — app.quit 직결 금지)
-        tray.show_window_requested.connect(lambda: window.show())
         tray.show_history_requested.connect(window.show_history_dialog)
 
     coordinator = build_shutdown_coordinator(app, window, tray_manager)
