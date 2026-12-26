@@ -1,8 +1,10 @@
 import os
+from contextlib import closing
 from pathlib import Path
 
 import psycopg
 
+from src.database.postgres_utils import qualified_name
 from src.models.profile import ProfileManager
 from src.utils.app_paths import AppPaths
 
@@ -49,9 +51,10 @@ def main():
         user=sc["username"],
         password=sc["password"],
         connect_timeout=10,
+        autocommit=True,
     )
 
-    with conn.cursor() as cur:
+    with closing(conn), conn.cursor() as cur:
         cur.execute(
             """
             SELECT p.table_name,
@@ -59,8 +62,9 @@ def main():
                    p.to_date,
                    COALESCE(c.reltuples::bigint, 0) AS approx_rows,
                    pg_table_size(c.oid) AS table_bytes
-            FROM partition_table_info p
-            JOIN pg_class c ON c.relname = p.table_name
+            FROM public.partition_table_info p
+            JOIN pg_catalog.pg_class c ON c.relname = p.table_name
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
             WHERE p.table_data = %s
               AND p.use_flag = true
             ORDER BY p.from_date DESC
@@ -78,16 +82,14 @@ def main():
         for r in rows[:probe]:
             name = r[0]
             try:
-                cur.execute(f"SELECT 1 FROM {name} LIMIT 1")
-                one = cur.fetchone()
-                has_any = one is not None
-            except Exception as e:
-                has_any = False
+                cur.execute(f"SELECT 1 FROM {qualified_name(name)} LIMIT 1")
+                has_any = cur.fetchone() is not None
+            except psycopg.Error as e:
+                if conn.closed:
+                    raise
                 print(f"  - {name}: ERROR {e}")
                 continue
             print(f"  - {name}: has_any={has_any}")
-
-    conn.close()
 
 
 if __name__ == "__main__":
